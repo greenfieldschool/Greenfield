@@ -149,6 +149,71 @@ security-and-privacy (who can see questions and answers).
   list, session page and exam room show "No code set: learners can't start". The SQL file ends with a query listing them.
 - Test: [`exam-session-codes-pglite-test.mjs`](exam-session-codes-pglite-test.mjs) (39 checks, with 20261127c).
 
+## After power cuts and network failures (20261130_exam_resilience.sql, 30 Nov 2026)
+Decided by the user (30 Nov 2026): admins and the paper's teacher move exams (also after approval and mid-exam, which
+pauses learners); lock settings are per session, admins only; with the away lock off the clock keeps running; admins can
+both set an attempt aside and let a learner back in.
+- **Why scores like 2/60 happened.** The old `ExamAnswersClient` sent one request per answer; a failed send showed
+  "Not saved" until the next success flipped it back to "Saved" and was never retried; a change made while that
+  question's previous send was in flight was dropped (`inFlightRef`), so slow networks kept an older choice or half a
+  typed word; a 45 s cut-off locked and reloaded the page, losing unsent answers; and saves were refused while
+  locked. Answers that never arrived can't be recovered from the database. Read-only check:
+  `docs/checks/2026-11-30_cbt_lost_answers.sql` (two queries; uses `exam_attempt_answers.created_at`, because marking
+  bumps `updated_at`; also flags answers on another paper, i.e. a session's paper swapped after it was sat).
+- **Answers now (offline first).** `src/lib/exam-answer-store.ts` keeps answers in `localStorage` (`gf-exam:v1:<attempt>`,
+  `{a, r, s}` = answer, device version, version the school confirmed) the moment they change; `ExamAnswersClient`
+  sends pending ones in batches (debounced 400 ms for choices, 1.5 s for typing; retries 2→20 s, on `online`, on
+  showing the page, every 15 s) to `/portal/exams/answer` → `exam_save_answers(attempt, jsonb[])`: newest `client_rev`
+  wins (`on conflict … where excluded.client_rev > t.client_rev`), dedupes a question sent twice, rejects other papers'
+  questions, never touches marks, returns `{state, saved{qid: rev}, rejected[]}`; refuses (state, not error) while
+  locked/handed in/closed/60 s past time, so answers stay on the device. The device copy is merged after hydration
+  (pending and newer than the school's wins), cleared on hand-in, and copies over 3 days old are purged (shared lab
+  computers). Status: "All answers saved" / "Sending N…" / "N answers kept on this device, not sent yet" + Try now;
+  each question "Answered · saved" or "Answered · not sent yet". Submit is client-side (`/portal/exams/submit` sends
+  every pending answer, then `submit_exam_attempt`). `ExamGuardClient` calls `flushAnswers()` before every check-in (so
+  time-up never hands in without them) and retries a failed heartbeat after 5 s (a blip isn't a cut-off).
+  Learners can no longer insert/update/delete `exam_attempt_answers` (they could set `is_correct`/`awarded_marks`).
+- **Moving.** `exam_move_session(session, starts, ends, reason, note)` (`can_schedule_test`): reasons
+  `MOVE_REASONS`; a new start after now locks open attempts `rescheduled` (clock stopped); the conductor unlocks with
+  reason `rescheduled`. Trigger `exam_sessions_guard_changes` (not definer: checks `current_user` = authenticated)
+  refuses direct date changes, and any paper change, once `exam_session_has_attempts`; lock columns only through
+  the function; a teacher's new session gets the usual settings. `exam_sessions_log_dates` logs every date change
+  (`via` move/session_settings) in `exam_session_events` and calls `notify_class(…, 'exam_moved', …, ref = event id)`.
+  Sessions have times now (`lagosStartIso`/`lagosEndIso`, blank = whole day; `formatLagosWhen`).
+- **Lock settings.** `exam_test_sessions.lock_away_seconds` (5–600, null = never; default 10) and `lock_on_cutoff`
+  (default true), column grants added. `exam_set_lock_settings` (admins, reason `LOCK_CHANGE_REASONS`) logs to
+  `exam_session_events` and writes `lock_settings_changed` into every open attempt. Attempts copy the settings at start
+  (`exam_attempts.lock_settings`). `exam_checkin`: away with lock off doesn't stop the clock; a cut-off (45 s, fixed)
+  with `lock_on_cutoff` off logs `interrupted`, counts time only to the last check-in and restarts the clock; lock
+  events carry `lock_after_seconds`. Shown on the session page, the Attempts page ("Exam conditions") and the room line.
+- **Set aside / let back in / re-mark.** `exam_set_aside_attempt` (admins): finalises if open, sets
+  `set_aside_*` (name snapshot), event `set_aside`; unique is now partial (`exam_attempts_one_current … where
+  set_aside_at is null`); RLS and both exam views hide set-aside rows, `exam_set_aside_list(session)` lists them;
+  `start_exam_attempt` ignores them, so the learner starts afresh. `exam_let_back_in(attempt, reason, note, minutes
+  0–120)` (admins): any hand-in, session open now, results not released, 2 h extra cap. `exam_remark_attempts(session,
+  attempts|null, reason, note)` (admins and the paper's teacher; admins only once released) logs `remarked` from/to.
+  One marking function `exam_mark_attempt` (blank never correct; true/false case-insensitive; fill-in-the-blank
+  ignores case and extra spaces; total = all active questions, which fixes "Recalculate totals" leaving unanswered
+  questions out) used by submit, finalise and re-mark. `exam_attempt_health(session)` feeds "Check for lost answers".
+  Screens: `src/components/exams/session-schedule-panels.tsx`, `attempt-tools.tsx`, actions
+  `src/lib/exam-resilience-actions.ts`, words `src/lib/exam-resilience.ts`.
+- **Who can change marks.** Staff `for all` rules on attempts, answers and `exam_malpractice_events` are gone: staff
+  read; admins and the paper's teacher (`exam_can_mark_attempt`) update marks only (guards `exam_attempts_guard`,
+  `exam_answers_guard`, not definer, compare `to_jsonb(new) - allowed`), logged by definer after-triggers
+  (`marks_edited`, `answer_marked`) via a transaction-local flag; no insert/delete from the website.
+- **Time after going quiet** (found in the live check, 30 Nov 2026): `exam_finalise_attempt` now stops the clock at
+  the last check-in when it is 45+ s old; before, the close job counted every hour after the learner left (one
+  20-minute paper showed 2,351 minutes used), and the old `submit_exam_attempt` never added the last stretch. When a
+  learner has no time left, `exam_let_back_in` needs extra minutes and sets their used time to the limit first, so
+  they get exactly those minutes (old figure logged as `used_seconds_before`).
+- Pitfall: a **security definer trigger always sees the function owner as `current_user`**, so it can't tell a direct
+  edit from the school's own functions. Guards that check `current_user` must be plain (invoker) functions; put
+  logging in a separate definer trigger.
+- Tests: [`exam-resilience-pglite-test.mjs`](exam-resilience-pglite-test.mjs) (131 checks, runs the check file too);
+  the lockouts, approval and unapprove tests now save answers through `exam_save_answers` and load 20261130 last.
+  `supabase-migration/exam-conductor-pglite-test.mjs` reloads 20261123b, which re-creates the old 3-argument unlock,
+  so its unlock rows show "not unique": a test artefact, not a live problem.
+
 ## Every session has a class (20261125e_exam_session_class_required.sql, 25 Nov 2026)
 - A session with no class used to mean "every class", so papers scheduled without one were open to the whole school
   (10 were on 25 Nov). Now trigger `exam_sessions_need_class` refuses a new session, or taking the class off one,
@@ -171,7 +236,10 @@ security-and-privacy (who can see questions and answers).
 Before calling the work done, answer these as an examinations officer with 30+ years (WAEC/NECO-style CBT) would. Where an answer needs a decision the school hasn't made, ask.
 - **Fair to the candidate:** can an interruption that isn't the pupil's fault cost them time or marks?
 - **Secure:** can a pupil see questions before the session opens, answers after time, or other pupils' work?
-- **Recorded:** is every lock, unlock, extra minute and hand-in in `exam_malpractice_events` with who did it?
+- **Recorded:** is every lock, unlock, extra minute, hand-in, move, lock-setting change, set-aside, re-mark and mark
+  change recorded with who did it, and can an auditor see the conditions the exam was sat under?
+- **Nothing lost:** does every answer reach the school, or stay on the device until it does, through a power cut, a
+  reload, a lock and the last seconds before time runs out?
 - **Workable in a hall:** can one conductor recover a whole room after a power cut in under a minute?
 - **Taking approval back** never cuts off a pupil who is writing, and never changes or deletes answers, marks or
   released results.

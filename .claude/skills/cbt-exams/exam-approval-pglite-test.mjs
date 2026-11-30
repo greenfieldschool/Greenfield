@@ -6,7 +6,7 @@ const MIG = "/Users/user/Documents/Business/greenfieldSchool/docs/migrations/202
 const MIG2 = "/Users/user/Documents/Business/greenfieldSchool/docs/migrations/20261125_exam_private_papers_auto_open.sql";
 const MIG3 = "/Users/user/Documents/Business/greenfieldSchool/docs/migrations/20261125c_exam_questions_fast_learner_check.sql";
 const MIG4 = "/Users/user/Documents/Business/greenfieldSchool/docs/migrations/20261125d_exam_rules_speed.sql";
-const db = await load([MIG, MIG2, MIG3, MIG4, MIG, MIG2, MIG3, MIG4]); // all, twice
+const db = await load([MIG, MIG2, MIG3, MIG4, MIG, MIG2, MIG3, MIG4, "/Users/user/Documents/Business/greenfieldSchool/docs/migrations/20261130_exam_resilience.sql"]); // all, twice, then the current exam rules
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL", m); } };
 async function as(uid, fn) { await db.exec(`reset role; set test.uid='${uid}'; set role authenticated;`); try { return await fn(); } finally { await db.exec("reset role;"); } }
@@ -86,7 +86,7 @@ ok((await q(`select approval_status from exam_tests where id='${T.id}'`))[0].app
 
 // 5. Hand-in when the session closes
 const A = (await as(PUPIL, () => q(`select start_exam_attempt('${S}', null) as id`)))[0].id;
-await as(PUPIL, () => q(`insert into exam_attempt_answers(attempt_id, question_id, answer) values ('${A}','${U(80)}','{"value":"56"}')`));
+await as(PUPIL, () => q(`select exam_save_answers('${A}', '[{"question_id":"${U(80)}","answer":{"value":"56"},"rev":1}]'::jsonb)`));
 await db.exec(`update exam_test_sessions set ends_at = now() - interval '1 minute' where id='${S}'`);
 ok((await q(`select exam_close_ended_sessions() n`))[0].n === 0, "no hand-in in the first 2 hours after the end (an end date set too early can be moved)");
 await db.exec(`update exam_test_sessions set ends_at = now() - interval '3 hours' where id='${S}'; update exam_attempts set last_seen_at = now() - interval '3 hours' where id='${A}'`);

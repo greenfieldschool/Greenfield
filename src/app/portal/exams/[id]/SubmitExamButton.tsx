@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Send } from "lucide-react";
-import SubmitButton from "@/components/submit-button";
+import { Loader2, Send } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button";
 
-// Two-step submit for the exam form: the first tap asks for confirmation inline (no browser
-// dialog, which would blur the window and lock the attempt), the second tap submits the form.
-export default function SubmitExamButton() {
+// Two-step submit: the first tap asks for confirmation inline (no browser dialog, which would blur the window and
+// count as leaving the page), the second tap hands the exam in with every answer still waiting on the device.
+export default function SubmitExamButton({ onSubmit, busy }: { onSubmit: () => Promise<void>; busy: boolean }) {
   const [confirming, setConfirming] = useState(false);
 
   if (!confirming) {
@@ -30,13 +29,21 @@ export default function SubmitExamButton() {
         <button
           type="button"
           onClick={() => setConfirming(false)}
+          disabled={busy}
           className={buttonClasses({ variant: "secondary", size: "lg" })}
         >
           Keep working
         </button>
-        <SubmitButton variant="primary" size="lg" pendingText="Submitting…">
-          Yes, submit
-        </SubmitButton>
+        <button
+          type="button"
+          onClick={() => void onSubmit()}
+          disabled={busy}
+          aria-busy={busy}
+          className={buttonClasses({ variant: "primary", size: "lg" })}
+        >
+          {busy ? <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
+          {busy ? "Submitting…" : "Yes, submit"}
+        </button>
       </div>
     </div>
   );

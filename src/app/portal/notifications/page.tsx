@@ -24,6 +24,7 @@ const ICONS: Record<string, LucideIcon> = {
   online_class_moved: Video,
   online_class_on: Video,
   online_class_cancelled: VideoOff,
+  exam_moved: CalendarClock,
   announcement: Megaphone,
   star_video: Star,
   fee_plan: CalendarClock,

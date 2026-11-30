@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock, EyeOff } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { flushAnswers } from "@/lib/exam-answer-store";
 
 // Keeps the exam fair without punishing a dimmed screen: tells the school when the page is hidden or loses focus
-// and when it comes back (the database locks the exam only after 10 seconds away), checks in every 15 seconds so a
-// power cut or lost connection is noticed, and shows the time left. The clock is paused while the pupil is away.
+// and when it comes back (the database locks the exam only after the exam's lock time away, 10 seconds unless an
+// admin changed it), checks in every 15 seconds so a power cut or lost connection is noticed, and shows the time
+// left. Before each check-in it sends any answers still waiting on the device, so time running out never hands in
+// without them. A failed check-in is tried again after 5 seconds, so a short network blip isn't taken for a cut-off
+// (that needs 45 seconds without a check-in).
 
 function clock(seconds: number) {
   const s = Math.max(0, Math.floor(seconds));
@@ -16,15 +20,26 @@ function clock(seconds: number) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-export default function ExamGuardClient({ attemptId, initialSecondsLeft }: { attemptId: string; initialSecondsLeft: number | null }) {
+export default function ExamGuardClient({
+  attemptId,
+  initialSecondsLeft,
+  awaySeconds = 10
+}: {
+  attemptId: string;
+  initialSecondsLeft: number | null;
+  /** Seconds away before the exam locks; null = leaving never locks (the clock keeps running). */
+  awaySeconds?: number | null;
+}) {
   const [left, setLeft] = useState<number | null>(initialSecondsLeft);
   const [warning, setWarning] = useState<string | null>(null);
   const away = useRef(false);
   const hiddenAt = useRef(0);
   const finishing = useRef(false);
+  const retry = useRef<number | null>(null);
 
   const send = useCallback(
     async (event: "heartbeat" | "away" | "back", hiddenSeconds?: number) => {
+      if (event !== "away") await flushAnswers(attemptId, 4000);
       try {
         const res = await fetch("/portal/exams/checkin", {
           method: "POST",
@@ -33,7 +48,11 @@ export default function ExamGuardClient({ attemptId, initialSecondsLeft }: { att
           keepalive: true
         });
         const data = (await res.json().catch(() => null)) as { ok: boolean; secondsLeft: number | null; locked: boolean; submitted: boolean } | null;
-        if (!data?.ok) return;
+        if (!data?.ok) throw new Error("check-in failed");
+        if (retry.current) {
+          window.clearTimeout(retry.current);
+          retry.current = null;
+        }
         if (data.locked || data.submitted) {
           // A full reload, not router.refresh(): on this slow page the soft refresh didn't redraw, so a locked
           // learner kept seeing the exam (found in the live walk-through, 25 Nov 2026).
@@ -42,7 +61,14 @@ export default function ExamGuardClient({ attemptId, initialSecondsLeft }: { att
         }
         if (event !== "away") setLeft(data.secondsLeft);
       } catch {
-        // Offline: the next check-in tells the school how long the page was cut off.
+        // Offline or a blip: try once more in 5 seconds; if it's still down, the next check-in tells the school how
+        // long the page was cut off.
+        if (event === "heartbeat" && !retry.current) {
+          retry.current = window.setTimeout(() => {
+            retry.current = null;
+            if (!away.current && document.visibilityState === "visible") void send("heartbeat");
+          }, 5000);
+        }
       }
     },
     [attemptId]
@@ -59,7 +85,9 @@ export default function ExamGuardClient({ attemptId, initialSecondsLeft }: { att
       if (!away.current || document.visibilityState !== "visible") return;
       away.current = false;
       const seconds = Math.round((Date.now() - hiddenAt.current) / 1000);
-      if (seconds < 10) setWarning("You left the exam page. Leaving for 10 seconds or more locks your exam.");
+      if (awaySeconds === null) setWarning("You left the exam page. This is recorded, and your clock kept running.");
+      else if (seconds < awaySeconds)
+        setWarning(`You left the exam page. Leaving for ${awaySeconds % 60 === 0 ? (awaySeconds === 60 ? "1 minute" : `${awaySeconds / 60} minutes`) : `${awaySeconds} seconds`} or more locks your exam.`);
       void send("back", seconds);
     };
     const onVisibility = () => (document.visibilityState === "hidden" ? goAway() : comeBack());
@@ -74,18 +102,20 @@ export default function ExamGuardClient({ attemptId, initialSecondsLeft }: { att
       window.removeEventListener("focus", comeBack);
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(beat);
+      if (retry.current) window.clearTimeout(retry.current);
     };
-  }, [send]);
+  }, [send, awaySeconds]);
 
   // Count down once a second while the pupil is on the page; at zero, check in so the school hands the answers in.
   useEffect(() => {
     if (left === null) return;
     const t = window.setInterval(() => {
-      if (away.current) return;
+      // The clock pauses while away, unless the lock is off for this exam (then it keeps running).
+      if (away.current && awaySeconds !== null) return;
       setLeft((v) => (v === null ? v : v - 1));
     }, 1000);
     return () => window.clearInterval(t);
-  }, [left === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [left === null, awaySeconds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (left !== null && left <= 0 && !finishing.current) {

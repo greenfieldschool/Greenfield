@@ -4,7 +4,7 @@
 import { load, U } from "./pglite-full-schema.mjs";
 const D = "/Users/user/Documents/Business/greenfieldSchool/docs/migrations/";
 const MIG = D + "20261127_exam_unapprove.sql";
-const db = await load([D + "20261125e_exam_session_class_required.sql", MIG, MIG]); // new file twice
+const db = await load([D + "20261125e_exam_session_class_required.sql", MIG, MIG, D + "20261130_exam_resilience.sql"]); // new file twice, then the current exam rules
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL", m); } };
 async function as(uid, fn) { await db.exec(`reset role; set test.uid='${uid}'; set role authenticated;`); try { return await fn(); } finally { await db.exec("reset role;"); } }
@@ -73,7 +73,7 @@ ok((await rowsAs(PUPIL, `select id from exam_questions`)).length === 1, "approve
 
 // 4. While a learner is writing: refused, their work kept
 const A = (await as(PUPIL, () => q(`select start_exam_attempt('${S}', null) as id`)))[0].id;
-await as(PUPIL, () => q(`insert into exam_attempt_answers(attempt_id, question_id, answer) values ('${A}','${QN}','{"value":"56"}')`));
+await as(PUPIL, () => q(`select exam_save_answers('${A}', '[{"question_id":"${QN}","answer":{"value":"56"},"rev":1}]'::jsonb)`));
 await refused(ADMIN, `select exam_unapprove_test('${T}', 'question_error', null)`, "refused while a learner is still writing", /still writing.*1 not handed in/);
 ok((await status()) === "approved", "nothing changed");
 await as(PUPIL, () => q(`select submit_exam_attempt('${A}')`));

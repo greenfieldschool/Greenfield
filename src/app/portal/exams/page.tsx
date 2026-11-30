@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight, CalendarClock, Clock, FileText, KeyRound, Timer } from "lucide-react";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import PortalDebugLogger from "./PortalDebugLogger";
-import { formatLagosDate } from "@/lib/lagos-dates";
+import { formatLagosWhen } from "@/lib/lagos-dates";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
@@ -286,7 +286,7 @@ export default async function PortalExamsPage({
                         {s.ends_at ? (
                           <span className="inline-flex items-center gap-1.5">
                             <CalendarClock className="h-4 w-4" aria-hidden="true" />
-                            Open until {formatLagosDate(s.ends_at)}
+                            Open until {formatLagosWhen(s.ends_at)}
                           </span>
                         ) : null}
                         {rowClass ? <span>{classText(rowClass)}</span> : null}

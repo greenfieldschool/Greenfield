@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import {
   BarChart3,
@@ -29,6 +30,7 @@ import { firstOrNull } from "@/lib/relations";
 import { failWithToast, NO_DB_MESSAGE } from "../../../_components/feedback";
 import { LEARN } from "@/lib/learn-guides";
 import { ExamRoom } from "@/components/exams/exam-room";
+import { AttemptTools } from "@/components/exams/attempt-tools";
 
 type AttemptRow = {
   attempt_id: string;
@@ -91,6 +93,13 @@ export default async function AdminExamSessionAttemptsPage({
 
   const attempts = (attemptsData ?? []) as AttemptRow[];
 
+  const {
+    data: { user: me }
+  } = await supabase.auth.getUser();
+  const { data: myProfile } = me ? await supabase.from("profiles").select("role").eq("id", me.id).maybeSingle() : { data: null };
+  const myRole = (myProfile as { role?: string } | null)?.role ?? "";
+  const isAdmin = myRole === "admin" || myRole === "super_admin";
+
   async function releaseResults(formData: FormData) {
     "use server";
 
@@ -149,12 +158,16 @@ export default async function AdminExamSessionAttemptsPage({
     const supabase = getSupabaseServerClient();
     if (!supabase) failWithToast(`/admin/exams/sessions/${id}/attempts`, NO_DB_MESSAGE);
 
-    await supabase
+    const { data: saved, error } = await supabase
       .from("exam_attempts")
       .update({ obtained_marks: obtained, max_marks: max, percent, status: "graded", graded_at: new Date().toISOString() })
-      .eq("id", attemptId);
+      .eq("id", attemptId)
+      .select("id");
+    if (error) failWithToast(`/admin/exams/sessions/${id}/attempts`, error.message.replace(/^.*?exception:\s*/i, ""));
+    if (!saved?.length) failWithToast(`/admin/exams/sessions/${id}/attempts`, "Only admins and the teacher who set this paper can change these marks.");
 
     revalidatePath(`/admin/exams/sessions/${id}/attempts`);
+    redirect(`/admin/exams/sessions/${id}/attempts?toast=${encodeURIComponent("Marks saved and logged")}&toast_type=success`);
   }
 
   const submittedCount = attempts.filter((a) => !!a.submitted_at).length;
@@ -260,6 +273,14 @@ export default async function AdminExamSessionAttemptsPage({
           </CardBody>
         </Card>
       </div>
+
+      <AttemptTools
+        supabase={supabase}
+        sessionId={id}
+        back={`/admin/exams/sessions/${id}/attempts`}
+        isAdmin={isAdmin}
+        released={!!release?.results_released_at}
+      />
 
       <Card>
         <CardHeader title="Marks" description={`${attempts.length} learner${attempts.length === 1 ? "" : "s"}. Open one to mark written answers.`} />

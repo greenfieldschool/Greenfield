@@ -6,6 +6,7 @@ export const UNLOCK_REASONS = {
   network: "Internet or network problem",
   device: "Device problem (restarted, battery, frozen)",
   left_page: "Left the exam page",
+  rescheduled: "Exam was moved, now reopened",
   other: "Another reason (say why)"
 } as const;
 export type UnlockReason = keyof typeof UNLOCK_REASONS;
@@ -16,7 +17,9 @@ export function lockReasonLabel(reason: string | null | undefined) {
     case "interrupted":
       return "Cut off (power, network or browser closed)";
     case "left_page":
-      return "Away from the exam page 10+ seconds";
+      return "Away from the exam page too long";
+    case "rescheduled":
+      return "Paused: the exam was moved";
     case "blur":
     case "visibility_hidden":
     case "focus_loss":

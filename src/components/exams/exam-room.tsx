@@ -19,6 +19,7 @@ import {
   type UnlockReason
 } from "@/lib/exam-room";
 import { addTimeAction, handInAllAction, reopenAttemptAction, unlockPupilsAction } from "@/lib/exam-room-actions";
+import { lockSummary, type LockSettings } from "@/lib/exam-resilience";
 
 // Running the exam room. Answer first: who needs unlocking, with Unlock on the row (a reason is preselected, so it
 // is one tap). Then everyone with their time left; tick pupils (or choose everyone) to add time, with a reason.
@@ -94,6 +95,13 @@ export async function ExamRoom({ supabase, sessionId, back }: { supabase: Supaba
     // Secret code: only for admins, the paper's teacher and this room's conductors (20261127b).
     supabase.rpc("exam_session_details", { p_sessions: [sessionId] })
   ]);
+  // The exam's lock settings (20261130; hidden before that update).
+  const { data: lockRow, error: lockError } = await supabase
+    .from("exam_test_sessions")
+    .select("lock_away_seconds, lock_on_cutoff")
+    .eq("id", sessionId)
+    .maybeSingle();
+  const lock = lockError ? null : ((lockRow ?? null) as LockSettings | null);
   const needsCode = !!(sessionRow as { requires_secret_code?: boolean } | null)?.requires_secret_code;
   const det = detailError ? null : (((detail ?? []) as Array<{ secret_code: string | null; can_change: boolean; code_set?: boolean }>)[0] ?? null);
   const secretCode = det?.secret_code ?? null;
@@ -173,6 +181,12 @@ export async function ExamRoom({ supabase, sessionId, back }: { supabase: Supaba
         <span className="font-semibold text-slate-900">{writing.length} writing</span> ·{" "}
         <span className={locked.length ? "font-semibold text-red-700" : ""}>{locked.length} locked</span> · {handedIn.length} handed in
         {duration ? ` · ${duration} minutes each` : ""}. Updates every 10 seconds.
+        {lock ? (
+          <span className="block text-xs text-slate-500">
+            This exam: {lockSummary(lock)}
+            {lock.lock_away_seconds === 10 && lock.lock_on_cutoff ? " (school's usual rule)" : " (changed by an admin for this exam)"}.
+          </span>
+        ) : null}
       </p>
 
       {locked.length ? (
@@ -202,7 +216,7 @@ export async function ExamRoom({ supabase, sessionId, back }: { supabase: Supaba
                 </p>
                 <form action={unlockPupilsAction} className="grid gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] sm:items-center">
                   <Hidden back={back} sessionId={sessionId} attemptId={r.attempt_id} />
-                  <ReasonSelect id={`r-${r.attempt_id}`} label={`Why unlock ${name(r)}`} defaultValue={r.c?.locked_reason === "interrupted" ? "power_cut" : "left_page"} />
+                  <ReasonSelect id={`r-${r.attempt_id}`} label={`Why unlock ${name(r)}`} defaultValue={r.c?.locked_reason === "interrupted" ? "power_cut" : r.c?.locked_reason === "rescheduled" ? "rescheduled" : "left_page"} />
                   <input name="note" className="gf-input" maxLength={300} placeholder="Note (needed for another reason)" aria-label={`Note for ${name(r)}`} />
                   <SubmitButton variant="primary" size="sm" pendingText="Unlocking…">
                     <span className="inline-flex items-center gap-1.5">
@@ -218,7 +232,11 @@ export async function ExamRoom({ supabase, sessionId, back }: { supabase: Supaba
             <form action={unlockPupilsAction} className="grid gap-2 border-t border-red-100 bg-red-50/40 px-5 py-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] sm:items-center sm:px-6">
               <Hidden back={back} sessionId={sessionId} />
               <p className="text-sm font-semibold text-slate-900 sm:col-span-3">Or unlock all {locked.length} at once, for example after a power cut</p>
-              <ReasonSelect id="all-reason" label="Why unlock everyone" defaultValue="power_cut" />
+              <ReasonSelect
+                id="all-reason"
+                label="Why unlock everyone"
+                defaultValue={locked.every((r) => r.c?.locked_reason === "rescheduled") ? "rescheduled" : "power_cut"}
+              />
               <input name="note" className="gf-input" maxLength={300} placeholder="Note (needed for another reason)" aria-label="Note for unlocking everyone" />
               <SubmitButton variant="primary" pendingText="Unlocking…">
                 Unlock all {locked.length}

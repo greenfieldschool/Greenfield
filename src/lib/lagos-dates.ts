@@ -63,8 +63,42 @@ export function sessionVisibility(s: SessionVisibilityInput, now = new Date()): 
   if (s.status === "draft") return { visible: false, reason: "Draft — set status to active" };
   if (s.status === "closed") return { visible: false, reason: "Closed" };
   if (s.status !== "active") return { visible: false, reason: `Status is ${s.status}` };
-  if (s.starts_at && new Date(s.starts_at) > now) return { visible: false, reason: `Opens ${formatLagosDate(s.starts_at)}` };
-  if (s.ends_at && new Date(s.ends_at) < now) return { visible: false, reason: `Ended ${formatLagosDate(s.ends_at)}` };
+  if (s.starts_at && new Date(s.starts_at) > now) return { visible: false, reason: `Opens ${formatLagosWhen(s.starts_at)}` };
+  if (s.ends_at && new Date(s.ends_at) < now) return { visible: false, reason: `Ended ${formatLagosWhen(s.ends_at)}` };
   if (s.approved === false) return { visible: false, reason: "Waiting for the test's approval: it opens to learners as soon as an admin approves it" };
   return { visible: true, reason: "Open to learners now" };
+}
+
+/** "2026-10-14" + "09:30" → that moment in Lagos, as an ISO timestamp. Null for a bad date or time. */
+export function lagosDateTimeIso(date: string, time: string): string | null {
+  if (!isDateOnly(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+  return new Date(`${date}T${time}:00+01:00`).toISOString();
+}
+
+/** A session's start: the chosen time, or the start of the day when no time is given. */
+export function lagosStartIso(date: string, time: string): string | null {
+  return time ? lagosDateTimeIso(date, time) : lagosStartOfDayIso(date);
+}
+
+/** A session's end: the chosen time, or the end of the day when no time is given. */
+export function lagosEndIso(date: string, time: string): string | null {
+  return time ? lagosDateTimeIso(date, time) : lagosEndOfDayIso(date);
+}
+
+/** ISO timestamp → "HH:MM" in Lagos for <input type="time">; "" at the start or end of the day (whole-day times). */
+export function toLagosTimeInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "";
+  const d = new Date(t + LAGOS_OFFSET_MS);
+  const hh = d.getUTCHours();
+  const mm = d.getUTCMinutes();
+  const ss = d.getUTCSeconds();
+  if ((hh === 0 && mm === 0 && ss === 0) || (hh === 23 && mm === 59 && ss === 59)) return "";
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+/** "14 Oct 2026" for whole-day times, "14 Oct 2026, 09:30" otherwise. */
+export function formatLagosWhen(iso: string | null | undefined): string {
+  return toLagosTimeInput(iso) ? formatLagosDateTime(iso) : formatLagosDate(iso);
 }

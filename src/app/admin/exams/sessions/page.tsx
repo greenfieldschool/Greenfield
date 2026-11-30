@@ -32,7 +32,7 @@ import { Pagination, SessionStatusBadge } from "../_components/exam-ui";
 import AdminSessionsDebugLogger from "./AdminSessionsDebugLogger";
 import UrlToast from "@/components/url-toast";
 import { safeFilterTerm } from "@/lib/postgrest";
-import { formatLagosDate, lagosEndOfDayIso, lagosStartOfDayIso, sessionVisibility } from "@/lib/lagos-dates";
+import { formatLagosWhen, lagosEndIso, lagosStartIso, sessionVisibility } from "@/lib/lagos-dates";
 import { failWithToast, NO_DB_MESSAGE } from "../_components/feedback";
 import { LEARN } from "@/lib/learn-guides";
 
@@ -262,6 +262,8 @@ export default async function AdminExamSessionsPage({
     const termIdRaw = String(formData.get("academic_term_id") ?? "").trim();
     const startDate = String(formData.get("start_date") ?? "").trim();
     const endDate = String(formData.get("end_date") ?? "").trim();
+    const startsAt = startDate.length ? lagosStartIso(startDate, String(formData.get("start_time") ?? "").trim()) : null;
+    const endsAt = endDate.length ? lagosEndIso(endDate, String(formData.get("end_time") ?? "").trim()) : null;
     const status = String(formData.get("status") ?? "active").trim() || "active";
     const requiresSecretCode = String(formData.get("requires_secret_code") ?? "").trim() === "on";
     const secretCode = String(formData.get("secret_code") ?? "").trim();
@@ -270,8 +272,8 @@ export default async function AdminExamSessionsPage({
     if (!classIdRaw) failWithToast("/admin/exams/sessions", "Choose the class that sits this exam.");
     // A code that is required but empty locks every learner out (nothing they type can match).
     if (requiresSecretCode && !secretCode) failWithToast("/admin/exams/sessions", "Type the secret code learners will use, or untick 'Require secret code to start'.");
-    if (startDate && endDate && endDate < startDate) {
-      redirect(`/admin/exams/sessions?toast=${encodeURIComponent("End date cannot be before the start date")}&toast_type=error`);
+    if (startsAt && endsAt && endsAt <= startsAt) {
+      redirect(`/admin/exams/sessions?toast=${encodeURIComponent("The end must be after the start")}&toast_type=error`);
     }
 
     const supabase = getSupabaseServerClient();
@@ -282,8 +284,8 @@ export default async function AdminExamSessionsPage({
       class_id: classIdRaw,
       academic_year_id: yearIdRaw.length ? yearIdRaw : null,
       academic_term_id: termIdRaw.length ? termIdRaw : null,
-      starts_at: startDate.length ? lagosStartOfDayIso(startDate) : null,
-      ends_at: endDate.length ? lagosEndOfDayIso(endDate) : null,
+      starts_at: startsAt,
+      ends_at: endsAt,
       status,
       requires_secret_code: requiresSecretCode,
       secret_code: requiresSecretCode && secretCode.length ? secretCode : null
@@ -460,15 +462,21 @@ export default async function AdminExamSessionsPage({
                 ))}
               </select>
             </Field>
-            <Field label="Start date (optional)" htmlFor="new-start" hint="Learners can see the exam from the start of this day.">
+            <Field label="Start date (optional)" htmlFor="new-start" hint="Learners can see the exam from this day.">
               <input id="new-start" className="gf-input" name="start_date" type="date" />
+            </Field>
+            <Field label="Start time (optional)" htmlFor="new-start-time" hint="Blank = from the start of the day.">
+              <input id="new-start-time" className="gf-input" name="start_time" type="time" />
             </Field>
             <Field
               label="End date (optional)"
               htmlFor="new-end"
-              hint={<>Open until the end of this day. The time allowed comes from the test&apos;s duration.</>}
+              hint={<>The time each learner gets comes from the test&apos;s duration.</>}
             >
               <input id="new-end" className="gf-input" name="end_date" type="date" />
+            </Field>
+            <Field label="End time (optional)" htmlFor="new-end-time" hint="Blank = until the end of the day.">
+              <input id="new-end-time" className="gf-input" name="end_time" type="time" />
             </Field>
             <Field label="Status" htmlFor="new-status">
               <select id="new-status" className="gf-select" name="status" defaultValue="active">
@@ -523,7 +531,7 @@ export default async function AdminExamSessionsPage({
                   const codeMissing = s.requires_secret_code && !!d && !d.secret_code && (d.code_set === false || (d.code_set === undefined && d.can_change));
                   const windowLabel =
                     s.starts_at || s.ends_at
-                      ? `${s.starts_at ? formatLagosDate(s.starts_at) : "Any time"} → ${s.ends_at ? formatLagosDate(s.ends_at) : "no end"}`
+                      ? `${s.starts_at ? formatLagosWhen(s.starts_at) : "Any time"} → ${s.ends_at ? formatLagosWhen(s.ends_at) : "no end"}`
                       : "No date limit";
                   const visibility = sessionVisibility({
                     ...s,

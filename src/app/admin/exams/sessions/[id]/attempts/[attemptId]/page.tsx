@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { QuestionImage } from "@/components/question-image";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { Calculator, CircleCheck, FileQuestion, Percent, Target } from "lucide-react";
@@ -92,7 +93,7 @@ export default async function AdminExamAttemptMarkingPage({
     const supabase = getSupabaseServerClient();
     if (!supabase) failWithToast(`/admin/exams/sessions/${sessionId}/attempts/${attemptId}`, NO_DB_MESSAGE);
 
-    await supabase
+    const { data: saved, error } = await supabase
       .from("exam_attempt_answers")
       .update({
         awarded_marks: awarded,
@@ -100,7 +101,10 @@ export default async function AdminExamAttemptMarkingPage({
         marked_at: new Date().toISOString()
       })
       .eq("id", answerId)
-      .eq("attempt_id", attemptId);
+      .eq("attempt_id", attemptId)
+      .select("id");
+    if (error) failWithToast(`/admin/exams/sessions/${sessionId}/attempts/${attemptId}`, error.message.replace(/^.*?exception:\s*/i, ""));
+    if (!saved?.length) failWithToast(`/admin/exams/sessions/${sessionId}/attempts/${attemptId}`, "Only admins and the teacher who set this paper can mark it.");
 
     revalidatePath(`/admin/exams/sessions/${sessionId}/attempts/${attemptId}`);
     revalidatePath(`/admin/exams/sessions/${sessionId}/attempts`);
@@ -111,6 +115,23 @@ export default async function AdminExamAttemptMarkingPage({
 
     const supabase = getSupabaseServerClient();
     if (!supabase) failWithToast(`/admin/exams/sessions/${sessionId}/attempts/${attemptId}`, NO_DB_MESSAGE);
+
+    // The database marks the objective answers again, keeps the written-answer marks, counts every question on the
+    // paper in the total, and logs it (20261130). Before that update, add up here as before.
+    const { error: remarkError } = await supabase.rpc("exam_remark_attempts", {
+      p_session: sessionId,
+      p_attempts: [attemptId],
+      p_reason: "manual_marking",
+      p_note: null
+    });
+    if (!remarkError) {
+      revalidatePath(`/admin/exams/sessions/${sessionId}/attempts/${attemptId}`);
+      revalidatePath(`/admin/exams/sessions/${sessionId}/attempts`);
+      redirect(`/admin/exams/sessions/${sessionId}/attempts/${attemptId}?toast=${encodeURIComponent("Totals recalculated")}&toast_type=success`);
+    }
+    if (!/could not find the function|schema cache/i.test(remarkError.message)) {
+      failWithToast(`/admin/exams/sessions/${sessionId}/attempts/${attemptId}`, remarkError.message.replace(/^.*?exception:\s*/i, ""));
+    }
 
     const { data: rows } = await supabase
       .from("exam_attempt_answers")

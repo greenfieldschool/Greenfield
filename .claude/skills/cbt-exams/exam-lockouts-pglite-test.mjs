@@ -3,7 +3,7 @@
 // @electric-sql/pglite@0.2.17, then: node <this file>
 import { load, U } from "./pglite-full-schema.mjs";
 const MIG = "/Users/user/Documents/Business/greenfieldSchool/docs/migrations/20261124_exam_lockouts_and_time.sql";
-const db = await load([MIG, MIG]); // run twice
+const db = await load([MIG, MIG, "/Users/user/Documents/Business/greenfieldSchool/docs/migrations/20261130_exam_resilience.sql"]); // run twice; then the current answer saving (20261130)
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL", m); } };
 async function as(uid, fn) { await db.exec(`reset role; set test.uid='${uid}'; set role authenticated;`); try { return await fn(); } finally { await db.exec("reset role;"); } }
@@ -58,7 +58,7 @@ r = await checkin(PUPIL, A, "load");
 ok(r.locked && r.locked_reason === "interrupted", "a 60-second silence (power cut) locks as interrupted: " + r.locked_reason);
 const usedAfterCut = (await row(A)).used_seconds;
 ok(usedAfterCut <= 5, "the cut-off time isn't counted against the learner: " + usedAfterCut);
-await refused(PUPIL, `insert into exam_attempt_answers(attempt_id, question_id, answer) values ('${A}','${U(50)}','{"value":"4"}')`, "locked pupil can't answer");
+ok((await as(PUPIL, () => q(`select exam_save_answers('${A}', '[{"question_id":"${U(50)}","answer":{"value":"4"},"rev":1}]'::jsonb) r`)))[0].r.state === "locked", "locked pupil can't answer");
 
 // 4. Conductor unlocks with a reason; clock resumes on the next check-in
 await refused(CONDUCTOR, `select exam_unlock_attempts('${S}', null, null, null)`, "bulk unlock needs a reason", /why/);
@@ -94,13 +94,13 @@ ok((await q(`select event_data->>'reason' r from exam_malpractice_events where a
 const after = (await checkin(PUPIL, A, "heartbeat")).seconds_left;
 ok(after - before >= 295 && after - before <= 305, "5 minutes added: " + (after - before));
 await db.exec(`update exam_attempts set used_seconds = 2100 - 10, clock_started_at = now() - interval '20 seconds', last_seen_at = now() where id='${A}'`);
-await as(PUPIL, () => q(`insert into exam_attempt_answers(attempt_id, question_id, answer) values ('${A}','${U(50)}','{"value":"4"}')`)); // within grace
+ok((await as(PUPIL, () => q(`select exam_save_answers('${A}', '[{"question_id":"${U(50)}","answer":{"value":"4"},"rev":2}]'::jsonb) r`)))[0].r.state === "ok", "saved within the minute's grace");
 r = await checkin(PUPIL, A, "heartbeat");
 ok(r.submitted && r.seconds_left === 0, "handed in automatically when time runs out");
 ok(Number((await row(A)).obtained_marks) === 1, "the saved answer was marked");
 const B = await att(PUPIL2);
 await db.exec(`update exam_attempts set used_seconds = 1800 + 120, last_seen_at = now() where id='${B}'`);
-await refused(PUPIL2, `insert into exam_attempt_answers(attempt_id, question_id, answer) values ('${B}','${U(50)}','{"value":"4"}')`, "no answers after time is up", /Time is up/);
+ok((await as(PUPIL2, () => q(`select exam_save_answers('${B}', '[{"question_id":"${U(50)}","answer":{"value":"4"},"rev":1}]'::jsonb) r`)))[0].r.state === "time_up", "no answers after time is up");
 
 // 7. Who can see the new records
 ok((await as(CONDUCTOR, () => q(`select * from exam_malpractice_events`))).length > 0, "conductor reads the session's records");

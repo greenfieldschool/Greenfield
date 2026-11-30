@@ -11,7 +11,9 @@ import { FormSection, Field } from "@/components/ui/form-section";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { buttonClasses } from "@/components/ui/button";
-import { lagosEndOfDayIso, lagosStartOfDayIso, sessionVisibility, toLagosDateInput } from "@/lib/lagos-dates";
+import { lagosEndIso, lagosStartIso, sessionVisibility, toLagosDateInput, toLagosTimeInput } from "@/lib/lagos-dates";
+import { SessionSchedulePanels, type SessionEvent } from "@/components/exams/session-schedule-panels";
+import type { LockSettings } from "@/lib/exam-resilience";
 import UrlToast from "@/components/url-toast";
 import { failWithToast, NO_DB_MESSAGE } from "../../_components/feedback";
 import {
@@ -206,6 +208,34 @@ export default async function AdminExamSessionEditPage({
   const perTypeMode = hasTargets(targets) && !(targets.objective > 0 || targets.theory > 0);
   const plannedGroups = perTypeMode ? groupCounts(targets) : { objective: targets.objective ?? 0, theory: targets.theory ?? 0 };
 
+  // Started? Writing now? Lock settings and history (20261130; null before that update).
+  const [{ data: startedData, error: startedError }, { count: writingCount }, { data: lockData, error: lockError }, { data: eventData, error: eventError }, { data: me }] =
+    await Promise.all([
+      supabase.rpc("exam_session_has_attempts", { p_session: id }),
+      supabase.from("exam_attempts").select("id", { count: "exact", head: true }).eq("session_id", id).is("submitted_at", null),
+      supabase.from("exam_test_sessions").select("lock_away_seconds, lock_on_cutoff").eq("id", id).maybeSingle(),
+      supabase
+        .from("exam_session_events")
+        .select("id, action, detail, reason, note, done_by_name, created_at")
+        .eq("session_id", id)
+        .order("created_at", { ascending: false })
+        .limit(50),
+      supabase.auth.getUser().then(async ({ data: { user } }) =>
+        user ? supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : { data: null }
+      )
+    ]);
+  let started = !startedError && startedData === true;
+  if (startedError) {
+    const { count } = await supabase.from("exam_attempts").select("id", { count: "exact", head: true }).eq("session_id", id);
+    started = (count ?? 0) > 0;
+  }
+  const lock = lockError ? null : ((lockData ?? null) as LockSettings | null);
+  const events = eventError ? null : ((eventData ?? []) as SessionEvent[]);
+  const role = (me as { role?: string } | null)?.role ?? "";
+  const isAdmin = role === "admin" || role === "super_admin";
+  // Once learners have started, the dates change only with "Move this exam" (with a reason) and the paper never.
+  const datesLocked = started && lock !== null;
+
   async function updateQuestionNumbers(formData: FormData) {
     "use server";
 
@@ -250,6 +280,9 @@ export default async function AdminExamSessionEditPage({
     const termIdRaw = asString(formData.get("academic_term_id")).trim();
     const startDate = asString(formData.get("start_date")).trim();
     const endDate = asString(formData.get("end_date")).trim();
+    const startTime = asString(formData.get("start_time")).trim();
+    const endTime = asString(formData.get("end_time")).trim();
+    const keepDates = asString(formData.get("dates_locked")) === "1";
     const status = asString(formData.get("status")).trim() || "draft";
     const isActive = asString(formData.get("active")).trim() === "on";
     const requiresSecretCode = asString(formData.get("requires_secret_code")).trim() === "on";
@@ -259,8 +292,10 @@ export default async function AdminExamSessionEditPage({
 
     if (!testId) failWithToast(`/admin/exams/sessions/${id}`, "Select a test.");
     if (!classIdRaw) failWithToast(`/admin/exams/sessions/${id}`, "Choose the class that sits this exam.");
-    if (startDate && endDate && endDate < startDate) {
-      redirect(`/admin/exams/sessions/${id}?toast=${encodeURIComponent("End date cannot be before the start date")}&toast_type=error`);
+    const startsAt = startDate.length ? lagosStartIso(startDate, startTime) : null;
+    const endsAt = endDate.length ? lagosEndIso(endDate, endTime) : null;
+    if (startsAt && endsAt && endsAt <= startsAt) {
+      redirect(`/admin/exams/sessions/${id}?toast=${encodeURIComponent("The end must be after the start")}&toast_type=error`);
     }
 
     const supabase = getSupabaseServerClient();
@@ -273,8 +308,7 @@ export default async function AdminExamSessionEditPage({
         class_id: classIdRaw,
         academic_year_id: yearIdRaw.length ? yearIdRaw : null,
         academic_term_id: termIdRaw.length ? termIdRaw : null,
-        starts_at: startDate.length ? lagosStartOfDayIso(startDate) : null,
-        ends_at: endDate.length ? lagosEndOfDayIso(endDate) : null,
+        ...(keepDates ? {} : { starts_at: startsAt, ends_at: endsAt }),
         status,
         active: isActive,
         requires_secret_code: requiresSecretCode,
@@ -353,7 +387,15 @@ export default async function AdminExamSessionEditPage({
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Test" htmlFor="session-test" required>
-              <select id="session-test" className="gf-select" name="test_id" defaultValue={session.test_id} required>
+              {datesLocked ? <input type="hidden" name="test_id" value={session.test_id} /> : null}
+              <select
+                id="session-test"
+                className="gf-select"
+                name={datesLocked ? undefined : "test_id"}
+                defaultValue={session.test_id}
+                required
+                disabled={datesLocked}
+              >
                 {testRows.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
@@ -362,7 +404,11 @@ export default async function AdminExamSessionEditPage({
                   </option>
                 ))}
               </select>
-              <p className="gf-hint">You can set it open now: learners see it as soon as an admin approves the test.</p>
+              <p className="gf-hint">
+                {datesLocked
+                  ? "Learners have sat this paper here, so it can't be swapped. Create a new session for another paper."
+                  : "You can set it open now: learners see it as soon as an admin approves the test."}
+              </p>
             </Field>
 
             <Field label="Class" htmlFor="session-class" required>
@@ -401,23 +447,34 @@ export default async function AdminExamSessionEditPage({
               </select>
             </Field>
 
-            <Field label="Start date (optional)" htmlFor="session-start" hint="Learners can see the exam from the start of this day.">
-              <input
-                id="session-start"
-                className="gf-input"
-                name="start_date"
-                type="date"
-                defaultValue={toLagosDateInput(session.starts_at)}
-              />
-            </Field>
-
-            <Field
-              label="End date (optional)"
-              htmlFor="session-end"
-              hint={<>Open until the end of this day. The time allowed comes from the test&apos;s duration.</>}
-            >
-              <input id="session-end" className="gf-input" name="end_date" type="date" defaultValue={toLagosDateInput(session.ends_at)} />
-            </Field>
+            {datesLocked ? (
+              <div className="sm:col-span-2">
+                <input type="hidden" name="dates_locked" value="1" />
+                <Alert tone="info" title="Learners have started this exam">
+                  To change its date or time, use <a className="gf-link" href="#move">Move this exam</a> below. It keeps everyone&apos;s
+                  work, asks for a reason and tells the class.
+                </Alert>
+              </div>
+            ) : (
+              <>
+                <Field label="Start date (optional)" htmlFor="session-start" hint="Learners can see the exam from this day.">
+                  <input id="session-start" className="gf-input" name="start_date" type="date" defaultValue={toLagosDateInput(session.starts_at)} />
+                </Field>
+                <Field label="Start time (optional)" htmlFor="session-start-time" hint="Blank = from the start of the day.">
+                  <input id="session-start-time" className="gf-input" name="start_time" type="time" defaultValue={toLagosTimeInput(session.starts_at)} />
+                </Field>
+                <Field
+                  label="End date (optional)"
+                  htmlFor="session-end"
+                  hint={<>The time each learner gets comes from the test&apos;s duration.</>}
+                >
+                  <input id="session-end" className="gf-input" name="end_date" type="date" defaultValue={toLagosDateInput(session.ends_at)} />
+                </Field>
+                <Field label="End time (optional)" htmlFor="session-end-time" hint="Blank = until the end of the day.">
+                  <input id="session-end-time" className="gf-input" name="end_time" type="time" defaultValue={toLagosTimeInput(session.ends_at)} />
+                </Field>
+              </>
+            )}
 
             <Field label="Status" htmlFor="session-status">
               <select id="session-status" className="gf-select" name="status" defaultValue={session.status}>
@@ -453,6 +510,18 @@ export default async function AdminExamSessionEditPage({
           </div>
         </FormSection>
       </form>
+
+      <SessionSchedulePanels
+        sessionId={id}
+        back={`/admin/exams/sessions/${id}`}
+        canChange={canChange}
+        isAdmin={isAdmin}
+        startsAt={session.starts_at}
+        endsAt={session.ends_at}
+        writing={writingCount ?? 0}
+        lock={lock}
+        events={events}
+      />
 
       {canChange ? (
       <form action={updateQuestionNumbers}>

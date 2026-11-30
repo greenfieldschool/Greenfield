@@ -1,11 +1,10 @@
 import { redirect } from "next/navigation";
 import { HELP } from "@/lib/portal-help";
-import { CheckCircle2, Clock, EyeOff, FileQuestion, Hourglass, Lock, PlayCircle, Save, Wifi } from "lucide-react";
+import { CheckCircle2, Clock, EyeOff, FileQuestion, Lock, PlayCircle, Save, Wifi } from "lucide-react";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import ExamGuardClient from "./ExamGuardClient";
 import LockedWatcher from "./LockedWatcher";
 import ExamAnswersClient from "./ExamAnswersClient";
-import SubmitExamButton from "./SubmitExamButton";
 import { firstOrNull } from "@/lib/relations";
 import { Card, CardBody } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
@@ -46,7 +45,7 @@ type QuestionRow = {
   image_url?: string | null;
 };
 
-type AnswerRow = { question_id: string; answer: unknown };
+type AnswerRow = { question_id: string; answer: unknown; client_rev?: number | string | null };
 
 export default async function PortalExamRunnerPage({
   params,
@@ -102,6 +101,19 @@ export default async function PortalExamRunnerPage({
     );
 
   const test = firstOrNull(session.exam_tests);
+
+  // Lock settings for this exam (20261130). Before that update the columns don't exist: the usual rule applies.
+  const { data: lockData, error: lockError } = await supabase
+    .from("exam_test_sessions")
+    .select("lock_away_seconds, lock_on_cutoff")
+    .eq("id", id)
+    .maybeSingle();
+  const lock = (lockError ? null : (lockData as { lock_away_seconds: number | null; lock_on_cutoff: boolean } | null)) ?? {
+    lock_away_seconds: 10,
+    lock_on_cutoff: true
+  };
+  const awaySeconds = lock.lock_away_seconds;
+  const awayWords = awaySeconds === null ? null : awaySeconds % 60 === 0 ? (awaySeconds === 60 ? "1 minute" : `${awaySeconds / 60} minutes`) : `${awaySeconds} seconds`;
 
   const { data: attemptData } = await supabase
     .from("exam_attempts")
@@ -173,23 +185,16 @@ export default async function PortalExamRunnerPage({
   const isLocked = !isSubmitted && (check ? check.locked : !!attempt?.locked_at || attempt?.status === "locked");
   const lockedReason = check?.locked_reason ?? null;
 
+  // "*" so the answers' version numbers (client_rev, 20261130) come when they exist; only three fields go to the page.
   const { data: answersData } = canRenderExam
-    ? await supabase.from("exam_attempt_answers").select("question_id, answer").eq("attempt_id", attemptId)
+    ? await supabase.from("exam_attempt_answers").select("*").eq("attempt_id", attemptId)
     : { data: [] as unknown[] };
 
-  const initialAnswers = (answersData ?? []) as AnswerRow[];
-
-  async function submitAttempt() {
-    "use server";
-
-    if (!attemptId) return;
-
-    const supabase = getSupabaseServerClient();
-    if (!supabase) return;
-
-    await supabase.rpc("submit_exam_attempt", { attempt_uuid: attemptId });
-    redirect(`/portal/exams/${id}`);
-  }
+  const initialAnswers = ((answersData ?? []) as AnswerRow[]).map((a) => ({
+    question_id: a.question_id,
+    answer: a.answer,
+    client_rev: a.client_rev ?? null
+  }));
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -227,13 +232,18 @@ export default async function PortalExamRunnerPage({
             {attemptId ? <LockedWatcher attemptId={attemptId} /> : null}
             <h2 className="mt-4 font-display text-2xl font-semibold text-slate-900">Your exam is locked</h2>
             <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-600">
-              {lockedReason === "interrupted"
-                ? "Your exam was cut off (for example by a power cut or lost connection), so it was locked to keep things fair."
-                : "You were away from the exam page for 10 seconds or more, so it was locked to keep things fair."}{" "}
-              Please raise your hand and ask the exam supervisor to unlock it.
+              {lockedReason === "rescheduled"
+                ? "This exam has been moved to another time, so it is paused. You carry on where you stopped, with the time you had left, when it opens again."
+                : lockedReason === "interrupted"
+                  ? "Your exam was cut off (for example by a power cut or lost connection), so it was locked to keep things fair."
+                  : `You were away from the exam page for ${awayWords ?? "too long"} or more, so it was locked to keep things fair.`}{" "}
+              {lockedReason === "rescheduled"
+                ? "Check Exams for the new time, then ask the exam supervisor to unlock it."
+                : "Please raise your hand and ask the exam supervisor to unlock it."}
             </p>
             <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-600">
-              Your answers are saved and your clock is paused. This page opens again by itself once you are unlocked.
+              Your answers are kept (any not sent yet are safe on this device) and your clock is paused. This page opens
+              again by itself once you are unlocked.
             </p>
             <p className="mt-3 text-xs text-slate-400">Times locked: {attempt?.lock_count ?? 0}</p>
           </div>
@@ -251,8 +261,10 @@ export default async function PortalExamRunnerPage({
                   <EyeOff className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <span className="pt-2">
-                  <span className="font-semibold text-slate-900">Stay on this page.</span> Switching apps, tabs or
-                  windows for 10 seconds or more locks your exam until the supervisor unlocks it.
+                  <span className="font-semibold text-slate-900">Stay on this page.</span>{" "}
+                  {awayWords
+                    ? `Switching apps, tabs or windows for ${awayWords} or more locks your exam until the supervisor unlocks it.`
+                    : "Leaving it is recorded, and your clock keeps running while you are away."}
                 </span>
               </li>
               <li className="flex gap-3">
@@ -260,8 +272,9 @@ export default async function PortalExamRunnerPage({
                   <Save className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <span className="pt-2">
-                  Your answers save automatically as you go. The clock starts when you press Start and pauses if you are locked or
-                  cut off; your answers are handed in when time runs out.
+                  Your answers are kept on this device the moment you choose them and sent to the school as you go, so a
+                  power cut or lost connection doesn&apos;t lose them. The clock starts when you press Start and pauses if
+                  you are cut off; your answers are handed in when time runs out.
                 </span>
               </li>
               <li className="flex gap-3">
@@ -328,8 +341,9 @@ export default async function PortalExamRunnerPage({
         <>
 
           <Alert tone="warning">
-            <span className="font-semibold">Stay on this page</span> until you submit. Leaving it for 10 seconds or more locks your exam. Your
-            answers are handed in automatically when time runs out.
+            <span className="font-semibold">Stay on this page</span> until you submit.{" "}
+            {awayWords ? `Leaving it for ${awayWords} or more locks your exam.` : "Leaving it is recorded."} Your answers are handed in
+            automatically when time runs out.
           </Alert>
 
           {attemptId ? (
@@ -337,26 +351,10 @@ export default async function PortalExamRunnerPage({
               attemptId={attemptId}
               questions={questions}
               initialAnswers={initialAnswers}
-              timer={<ExamGuardClient attemptId={attemptId} initialSecondsLeft={check?.seconds_left ?? null} />}
+              timer={<ExamGuardClient attemptId={attemptId} initialSecondsLeft={check?.seconds_left ?? null} awaySeconds={awaySeconds} />}
             />
           ) : null}
 
-          <Card className="border-brand-green-200">
-            <form action={submitAttempt}>
-              <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-                <div className="flex items-start gap-3">
-                  <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-green-50 text-brand-green-600">
-                    <Hourglass className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <div className="font-semibold text-slate-900">Finished?</div>
-                    <div className="mt-0.5 text-sm text-slate-600">Check your answers, then submit when you&apos;re ready.</div>
-                  </div>
-                </div>
-                <SubmitExamButton />
-              </div>
-            </form>
-          </Card>
         </>
       )}
     </div>

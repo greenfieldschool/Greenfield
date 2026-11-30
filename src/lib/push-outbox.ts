@@ -6,7 +6,7 @@ import { buildPayload, inBatches, pushConfigured, sendPush, type StoredSubscript
 // on, removes phones that have gone, and leaves alerts the push service couldn't take to be tried again (3 tries,
 // within a day). Push is a bonus: the bell and emails still carry everything if a phone misses one.
 
-const URGENT_KINDS = new Set(["online_class_moved", "online_class_cancelled", "online_class_on"]);
+const URGENT_KINDS = new Set(["online_class_moved", "online_class_cancelled", "online_class_on", "exam_moved"]);
 
 type Claimed = {
   outbox_id: string;

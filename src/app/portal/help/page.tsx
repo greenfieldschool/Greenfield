@@ -599,10 +599,35 @@ export default async function PortalHelpPage() {
           q: "My exam is locked, or the power went off",
           a: (
             <p>
-              An exam locks if you leave its page for 10 seconds or more, or if it is cut off by a power cut, lost connection or a closed browser. Your
-              answers are saved and your clock stops while you are locked. Raise your hand: the supervisor unlocks you and the page opens again by
-              itself. If you were signed out, sign in again with your own details. The clock shows the time you have left, and your answers are
-              handed in automatically when it reaches zero.
+              An exam locks if you leave its page for too long (10 seconds unless your school set a different time for that exam), or if it is cut off
+              by a power cut, lost connection or a closed browser. It also pauses if the school moves the exam to another time. Your clock stops while
+              you are locked. Raise your hand: the supervisor unlocks you and the page opens again by itself. If you were signed out, sign in again with
+              your own details, on the same device if you can. The clock shows the time you have left, and your answers are handed in automatically
+              when it reaches zero.
+            </p>
+          )
+        },
+        {
+          id: "exam-saved",
+          q: "Are my answers saved? What does \u201cnot sent yet\u201d mean?",
+          a: (
+            <p>
+              Every answer is kept on your device the moment you choose or type it, then sent to the school. &ldquo;All answers saved&rdquo; means the
+              school has them all. &ldquo;Answered · not sent yet&rdquo; means the answer is safe on your device but hasn&apos;t reached the school, for
+              example because the connection dropped. Keep answering: they send by themselves when the connection is back, and Submit sends anything
+              still waiting. Don&apos;t clear the browser or switch devices while answers are waiting. If the power goes off, open the exam again on the
+              same device and your answers will still be there.
+            </p>
+          )
+        },
+        {
+          id: "exam-moved",
+          q: "My exam was moved",
+          a: (
+            <p>
+              The school can move an exam to another day or time, for example after a power or network failure. You and your parents get a
+              notification with the new time, and <A href="/portal/exams">Exams</A> shows it. If you had started, your answers are kept and your clock is
+              paused: you carry on with the time you had left when it opens again.
             </p>
           )
         },
@@ -613,7 +638,8 @@ export default async function PortalHelpPage() {
             <p>
               Answers are handed in when your time runs out, or by the school at the end of the exam or after the exam&apos;s last day. Everything you saved
               counts. If the school handed you in too early, the supervisor can let you back in to carry on with the time you had left, as long as the exam
-              is still open. If you pressed Submit yourself, your answers are final.
+              is still open. If you pressed Submit yourself, your answers are final, unless the school finds your answers were lost (for example in a
+              power cut): then the school may let you back in to finish, or ask you to sit the exam again.
             </p>
           )
         },
