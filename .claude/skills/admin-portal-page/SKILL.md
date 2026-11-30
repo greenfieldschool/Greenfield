@@ -50,6 +50,15 @@ description: Use when building or changing a page, form, nav item or server acti
 - `ConfirmSubmitButton` has no `formAction`; use `ConfirmActionButton` for multi-action forms.
 - Supabase upsert with rows that have different keys fills missing columns with NULL; batch rows by shape.
 - Pages render nothing locally without `.env.local`, and `next build` marks them static. That's expected.
+- **The database ran at 97% CPU on 30 Nov 2026** and sign-in failed with Vercel's `504 MIDDLEWARE_INVOCATION_TIMEOUT`.
+  `pg_stat_statements` showed why: Exams → Tests read every question in the school on each visit just to count the
+  ~15 papers on screen (38% of all database time), the staff dashboard's counts ran on every sign-in, and the exam
+  room re-rendered every 10 seconds per open tab. Fixed: count only for the rows shown, exam room every 30 s,
+  `src/middleware.ts` skips the exam page's background calls and shows a plain "busy" page after 10 s. Rules:
+  never load a whole table to summarise one page; anything that refreshes itself (`LiveRefresh`) costs a full page
+  render per open tab per tick, so 30 s or more; keep the middleware to the sign-in check. To find the cause next
+  time, run in the SQL editor: `select calls, round(total_exec_time::numeric/1000) as total_seconds, left(query,300)
+  from extensions.pg_stat_statements order by total_exec_time desc limit 20;`
 
 ## Expert review
 Before calling the work done, answer these as a senior web engineer (30+ years building data-heavy business systems) would. Where an answer needs a decision the school hasn't made, ask.

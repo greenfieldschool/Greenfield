@@ -132,10 +132,24 @@ export default async function AdminExamTestsPage({
 
   const tests = (testsList ?? []) as unknown as TestRow[];
 
-  // Questions already set, per test and type — compared with the number planned.
-  const questionRows = await fetchAllRows<{ test_id: string; question_type: string }>(() =>
-    supabase.from("exam_questions").select("test_id, question_type").order("id", { ascending: true })
+  // Questions already set, per test and type — compared with the number planned. Only for the tests on this page and
+  // older tests with no planned numbers (for the "fill in" notice): reading every question in the school on each
+  // visit was the heaviest query on the database (30 Nov 2026).
+  const neededIds = Array.from(
+    new Set([
+      ...tests.map((t) => t.id),
+      ...allTests.filter((t) => !hasTargets(parseDescriptionAndTargets(t.description).targets)).map((t) => t.id)
+    ])
   );
+  const questionRows: Array<{ test_id: string; question_type: string }> = [];
+  for (let i = 0; i < neededIds.length; i += 100) {
+    const chunk = neededIds.slice(i, i + 100);
+    questionRows.push(
+      ...(await fetchAllRows<{ test_id: string; question_type: string }>(() =>
+        supabase.from("exam_questions").select("test_id, question_type").in("test_id", chunk).order("id", { ascending: true })
+      ))
+    );
+  }
   const typesByTest = new Map<string, string[]>();
   for (const q of questionRows) {
     const list = typesByTest.get(q.test_id) ?? [];

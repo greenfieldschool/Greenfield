@@ -24,7 +24,7 @@ import { lockSummary, type LockSettings } from "@/lib/exam-resilience";
 // Running the exam room. Answer first: who needs unlocking, with Unlock on the row (a reason is preselected, so it
 // is one tap). Then everyone with their time left; tick pupils (or choose everyone) to add time, with a reason.
 // Pupils the school handed in (automatically or with "Hand in everyone") can be let back in; a pupil's own Submit is
-// final. Used on the conductor's session page and the admin Attempts page; refreshes every 10 seconds.
+// final. Used on the conductor's session page and the admin Attempts page; refreshes every 30 seconds (every 10 put too much load on the database, 30 Nov 2026).
 
 type Supabase = NonNullable<ReturnType<typeof getSupabaseServerClient>>;
 
@@ -147,7 +147,7 @@ export async function ExamRoom({ supabase, sessionId, back }: { supabase: Supaba
 
   return (
     <div className="space-y-6">
-      <LiveRefresh intervalMs={10000} />
+      <LiveRefresh intervalMs={30000} />
       {error ? <Alert tone="warning">{examRoomError(error.message)}</Alert> : null}
       {noClass ? (
         <Alert tone="danger" title="No class chosen: learners can't see or start this exam">
@@ -180,7 +180,7 @@ export async function ExamRoom({ supabase, sessionId, back }: { supabase: Supaba
       <p className="text-sm text-slate-600" role="status">
         <span className="font-semibold text-slate-900">{writing.length} writing</span> ·{" "}
         <span className={locked.length ? "font-semibold text-red-700" : ""}>{locked.length} locked</span> · {handedIn.length} handed in
-        {duration ? ` · ${duration} minutes each` : ""}. Updates every 10 seconds.
+        {duration ? ` · ${duration} minutes each` : ""}. Updates every 30 seconds.
         {lock ? (
           <span className="block text-xs text-slate-500">
             This exam: {lockSummary(lock)}
