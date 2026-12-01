@@ -1,0 +1,3 @@
+#!/bin/bash
+# psql against the local test database (port ${PGPORT:-55432})
+PGPASSWORD=pg exec psql -h localhost -p "${PGPORT:-55432}" -U postgres -X -q "$@"

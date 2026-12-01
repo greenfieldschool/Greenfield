@@ -28,6 +28,10 @@ description: Use for any database change in Supabase/Postgres: new tables, colum
 7. Tell the user exactly which files to run, in which order, **before** deploying code that needs them.
 
 ## Rules
+- **Policies must be cheap per row** (the database ran at 98% CPU on 1 Dec 2026 because they weren't): write
+  checks that don't depend on the row as `( SELECT public.is_staff() )`, `( SELECT auth.uid() )`, and checks that
+  do as `class_id = ANY ((( SELECT public.rls_teacher_class_ids() ))::uuid[])` with an `rls_*` list function, not
+  `staff_can_class(class_id)` per row. Helpers and the equivalence/load test: the database-performance skill.
 - `coalesce(public.is_admin(), false)`; never `if not public.is_admin()` (NULL slips through). Same for any
   boolean permission function: return a definite true/false.
 - Enum casts (`level::text`) are not IMMUTABLE, so don't use them in index expressions. Use `nulls not distinct`.

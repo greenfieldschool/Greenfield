@@ -1,0 +1,11 @@
+#!/bin/bash
+# ./as <kind:n> "<sql>"   e.g. ./as staff:1 "select ..."  — runs the SQL as that signed-in user, like PostgREST does.
+who="$1"; shift
+dir="$(cd "$(dirname "$0")" && pwd)"
+"$dir/q" -At <<SQL
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', md5('$who')::uuid, 'role', 'authenticated')::text, true) \gset ignore_
+$*;
+rollback;
+SQL

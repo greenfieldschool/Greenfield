@@ -31,6 +31,7 @@ to four: the skill for the area, plus the cross-cutting skills in "Skills that g
 | [data-modelling](.claude/skills/data-modelling/SKILL.md) | Designing or reviewing how data is stored: tables, keys, identifiers, constraints, history, imports, deduplication, indexes (before supabase-migration) |
 | [pupil-class-history](.claude/skills/pupil-class-history/SKILL.md) | Which class a pupil was in each term, moving pupils up at session end, past-term rosters on report cards/result sheets, the Class history page |
 | [supabase-migration](.claude/skills/supabase-migration/SKILL.md) | Any database change: tables, RLS policies, functions, triggers, views |
+| [database-performance](.claude/skills/database-performance/SKILL.md) | The site is slow or "very busy", high Supabase CPU/disk IO, choosing a compute size, load testing, proving an access-rule change keeps who-sees-what the same |
 | [results-and-reports](.claude/skills/results-and-reports/SKILL.md) | Result sheets, welfare scores, report cards, locks, corrections, results history |
 | [finance-payments](.claude/skills/finance-payments/SKILL.md) | Fees, invoices, payments, debtors, payment IDs, bank statements or bank email alerts |
 | [spending-requests](.claude/skills/spending-requests/SKILL.md) | Staff asking for money, approvals and limits, paying out (Paystack wallet or by hand), receipts for advances, spending permissions, expense records from requests |
@@ -57,6 +58,7 @@ to four: the skill for the area, plus the cross-cutting skills in "Skills that g
 | When the work… | Also use |
 |---|---|
 | adds or changes a table, column, key, history, import or report query | data-modelling **then** supabase-migration, security-and-privacy |
+| adds or changes an access rule (RLS policy) or a query many people run | database-performance (cheap per-row checks, equivalence and load test) |
 | adds or changes a page, form, list or flow | admin-portal-page, ui-ux-design, school-writing |
 | changes who can see or do something, or stores personal data, files, secrets or keys | security-and-privacy (+ role-management when roles change) |
 | tells people something happened | notifications (families' bell and phone), email (staff and parents) |
