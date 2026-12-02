@@ -17,6 +17,27 @@ export function isAdmissionLoginEmail(email: string | null | undefined) {
   return Boolean(email && email.toLowerCase().endsWith(`@${STUDENT_LOGIN_DOMAIN}`));
 }
 
+export type LinkedSignIn = { userId: string; email: string | null; role: string | null; lastSignInAt?: string | null };
+
+/**
+ * Which of the sign-ins linked to a learner record is the learner's own, for a reset or a password look-up.
+ * Never a staff or parent account (a teacher's account was once linked to a learner by mistake, and resetting the
+ * learner changed the teacher's password: Dec 2026). Prefers the sign-in for the current number, then any hidden
+ * number sign-in, then the most recently used. Null when no linked sign-in is a learner's.
+ */
+export function chooseLearnerSignIn(signIns: LinkedSignIn[], admissionNumber: string | null | undefined): LinkedSignIn | null {
+  const own = signIns.filter((s) => s.role === "student" || (!s.role && isAdmissionLoginEmail(s.email)));
+  if (!own.length) return null;
+  if (admissionNumber) {
+    const wanted = admissionNumberToEmail(admissionNumber);
+    const exact = own.find((s) => (s.email ?? "").toLowerCase() === wanted);
+    if (exact) return exact;
+  }
+  const hidden = own.filter((s) => isAdmissionLoginEmail(s.email));
+  const pool = hidden.length ? hidden : own;
+  return [...pool].sort((a, b) => String(b.lastSignInAt ?? "").localeCompare(String(a.lastSignInAt ?? "")))[0];
+}
+
 /** The same comparison form as admission_key() in the database: "GRE/2026/007" → "gre20267". */
 export function admissionKey(raw: string | null | undefined) {
   const spaced = String(raw ?? "")

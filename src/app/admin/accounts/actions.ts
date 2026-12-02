@@ -11,7 +11,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { admissionNumberToEmail, generateTemporaryPassword, isAdmissionLoginEmail } from "@/lib/admission-login";
+import {
+  admissionNumberToEmail,
+  chooseLearnerSignIn,
+  generateTemporaryPassword,
+  isAdmissionLoginEmail,
+  type LinkedSignIn
+} from "@/lib/admission-login";
 import { lockTemporaryPassword, unlockTemporaryPassword } from "@/lib/temp-password-crypto";
 
 /** At most this many accounts per click, so one request finishes well inside the server time limit. */
@@ -78,6 +84,47 @@ async function keepCopy(supabase: Db, userId: string, password: string): Promise
   const { data, error } = await supabase.rpc("save_temporary_password", { p_user: userId, p_ciphertext: locked });
   return error ? null : (data as string | null);
 }
+
+type Service = NonNullable<ReturnType<typeof getSupabaseServiceClient>>;
+
+/**
+ * For each learner record, the linked sign-in that is the learner's own (chooseLearnerSignIn), or null when only
+ * staff or parent accounts are linked. The overview row gives one sign-in; when a record has more than one, each is
+ * read from the sign-in service so the right one is reset or shown.
+ */
+async function learnerSignIns(
+  service: Service,
+  rows: Array<{ id: string; admission_number?: string | null; user_id: string | null; login_email?: string | null }>
+): Promise<Map<string, { userId: string; email: string | null } | null>> {
+  const out = new Map<string, { userId: string; email: string | null } | null>();
+  const withAccount = rows.filter((r) => r.user_id);
+  if (!withAccount.length) return out;
+  const { data: links } = await service.from("student_user_links").select("user_id, student_id").in("student_id", withAccount.map((r) => r.id));
+  const linkRows = (links ?? []) as Array<{ user_id: string; student_id: string }>;
+  const userIds = Array.from(new Set(linkRows.map((l) => l.user_id).concat(withAccount.map((r) => r.user_id as string))));
+  const { data: profs } = await service.from("profiles").select("id, role").in("id", userIds);
+  const role = new Map(((profs ?? []) as Array<{ id: string; role: string | null }>).map((p) => [p.id, p.role] as const));
+  for (const r of withAccount) {
+    const linked = Array.from(new Set(linkRows.filter((l) => l.student_id === r.id).map((l) => l.user_id)));
+    let signIns: LinkedSignIn[];
+    if (linked.length <= 1) {
+      const userId = linked[0] ?? (r.user_id as string);
+      signIns = [{ userId, email: r.login_email ?? null, role: role.get(userId) ?? null }];
+    } else {
+      signIns = [];
+      for (const userId of linked) {
+        const { data } = await service.auth.admin.getUserById(userId);
+        signIns.push({ userId, email: data.user?.email ?? null, role: role.get(userId) ?? null, lastSignInAt: data.user?.last_sign_in_at ?? null });
+      }
+    }
+    const chosen = chooseLearnerSignIn(signIns, r.admission_number);
+    out.set(r.id, chosen ? { userId: chosen.userId, email: chosen.email } : null);
+  }
+  return out;
+}
+
+const NOT_A_LEARNER_ACCOUNT =
+  "Only a staff or parent account is linked to this learner, so nothing was changed. Ask the developer to check this record.";
 
 function uniqueIds(ids: string[]) {
   return Array.from(new Set(ids.map((s) => s.trim()).filter((s) => /^[0-9a-f-]{36}$/i.test(s))));
@@ -243,6 +290,17 @@ export async function resetPasswordsAction(kind: AccountKind, idsIn: string[]): 
   const byId = new Map(
     ((data ?? []) as Overview[]).map((r) => [String(kind === "pupil" ? r.student_id : r.guardian_id), r] as const)
   );
+  // Learners: reset the learner's own sign-in, never a staff or parent account linked by mistake.
+  const own =
+    kind === "pupil"
+      ? await learnerSignIns(
+          service,
+          ids.flatMap((id) => {
+            const r = byId.get(id);
+            return r ? [{ id, admission_number: r.admission_number, user_id: r.user_id, login_email: r.login_email }] : [];
+          })
+        )
+      : null;
 
   for (const id of ids) {
     const r = byId.get(id);
@@ -261,17 +319,26 @@ export async function resetPasswordsAction(kind: AccountKind, idsIn: string[]): 
       rows.push({ ...base, status: "skipped", note: "No account yet: create one instead" });
       continue;
     }
+    let target: { userId: string; email: string | null } = { userId: r.user_id, email: r.login_email ?? null };
+    if (own) {
+      const chosen = own.get(id);
+      if (!chosen) {
+        rows.push({ ...base, status: "skipped", note: NOT_A_LEARNER_ACCOUNT });
+        continue;
+      }
+      target = chosen;
+    }
     // A learner account made under an older number still signs in with that number, so the slip (which shows the
     // current number) would not work. Move the sign-in to the current number as part of the reset (school issue,
     // Dec 2026: learners told "username and password are invalid" after a reset). Only hidden number sign-ins are
     // moved; a real email address is left alone.
     let moveTo: string | null = null;
-    if (kind === "pupil" && r.admission_number && r.login_email && isAdmissionLoginEmail(r.login_email)) {
+    if (kind === "pupil" && r.admission_number && target.email && isAdmissionLoginEmail(target.email)) {
       const wanted = admissionNumberToEmail(r.admission_number);
-      if (wanted !== r.login_email.toLowerCase()) moveTo = wanted;
+      if (wanted !== target.email.toLowerCase()) moveTo = wanted;
     }
     const password = generateTemporaryPassword();
-    const { error: updError } = await service.auth.admin.updateUserById(r.user_id, {
+    const { error: updError } = await service.auth.admin.updateUserById(target.userId, {
       ...(moveTo ? { email: moveTo } : {}),
       password,
       email_confirm: true,
@@ -292,10 +359,10 @@ export async function resetPasswordsAction(kind: AccountKind, idsIn: string[]): 
       p_action: "password_reset",
       p_student: kind === "pupil" ? id : null,
       p_guardian: kind === "parent" ? id : null,
-      p_user: r.user_id,
+      p_user: target.userId,
       p_detail: moveTo ? `Temporary password given; sign-in moved to the current number ${r.admission_number}` : "Temporary password given"
     });
-    const kept = await keepCopy(supabase, r.user_id, password);
+    const kept = await keepCopy(supabase, target.userId, password);
     rows.push({ ...base, password, until: kept ?? until, status: "reset", note: kept ? null : "The school's copy couldn't be kept: print the slip now" });
   }
 
@@ -311,7 +378,7 @@ export async function resetPasswordsAction(kind: AccountKind, idsIn: string[]): 
 export async function showTemporaryPasswordsAction(kind: AccountKind, idsIn: string[], purpose = "Looked up"): Promise<AccountActionResult> {
   const ctx = await requireAdmin();
   if ("error" in ctx) return { ok: false, message: ctx.error ?? "Not allowed.", rows: [], remaining: 0 };
-  const { supabase } = ctx;
+  const { supabase, service } = ctx;
   const ids = uniqueIds(idsIn).slice(0, 200);
 
   const { data, error } = await supabase.rpc(kind === "pupil" ? "admin_pupil_accounts" : "admin_parent_accounts");
@@ -328,7 +395,17 @@ export async function showTemporaryPasswordsAction(kind: AccountKind, idsIn: str
     user_id: string | null;
   };
   const people = ((data ?? []) as Overview[]).filter((r) => ids.includes(String(kind === "pupil" ? r.student_id : r.guardian_id)));
-  const userIds = people.map((p) => p.user_id).filter((u): u is string => Boolean(u));
+  // Learners: show the learner's own sign-in's password, never one for a staff or parent account linked by mistake.
+  const own =
+    kind === "pupil"
+      ? await learnerSignIns(
+          service,
+          people.map((p) => ({ id: String(p.student_id), admission_number: p.admission_number, user_id: p.user_id, login_email: p.login_email }))
+        )
+      : null;
+  const signInOf = (p: Overview): string | null | undefined =>
+    !p.user_id ? null : own ? own.get(String(p.student_id))?.userId : p.user_id;
+  const userIds = people.map(signInOf).filter((u): u is string => Boolean(u));
   const { data: copies, error: viewError } = userIds.length
     ? await supabase.rpc("view_temporary_passwords", { p_users: userIds, p_purpose: purpose.slice(0, 200) })
     : { data: [], error: null };
@@ -343,7 +420,9 @@ export async function showTemporaryPasswordsAction(kind: AccountKind, idsIn: str
       className: p.class_name ?? null
     };
     if (!p.user_id) return { ...base, password: null, until: null, status: "skipped" as const, note: "No account yet" };
-    const copy = byUser.get(p.user_id);
+    const userId = signInOf(p);
+    if (!userId) return { ...base, password: null, until: null, status: "skipped" as const, note: NOT_A_LEARNER_ACCOUNT };
+    const copy = byUser.get(userId);
     if (!copy) {
       return { ...base, password: null, until: null, status: "skipped" as const, note: "No temporary password kept: they chose their own, or it ran out. Give a new one." };
     }
