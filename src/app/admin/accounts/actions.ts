@@ -11,7 +11,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { admissionNumberToEmail, generateTemporaryPassword } from "@/lib/admission-login";
+import { admissionNumberToEmail, generateTemporaryPassword, isAdmissionLoginEmail } from "@/lib/admission-login";
 import { lockTemporaryPassword, unlockTemporaryPassword } from "@/lib/temp-password-crypto";
 
 /** At most this many accounts per click, so one request finishes well inside the server time limit. */
@@ -236,6 +236,7 @@ export async function resetPasswordsAction(kind: AccountKind, idsIn: string[]): 
     full_name?: string;
     admission_number?: string | null;
     email?: string | null;
+    login_email?: string | null;
     class_name?: string | null;
     user_id: string | null;
   };
@@ -250,7 +251,8 @@ export async function resetPasswordsAction(kind: AccountKind, idsIn: string[]): 
     const base = {
       id,
       name,
-      username: kind === "pupil" ? r.admission_number ?? null : r.email ?? null,
+      // What they type to sign in. A parent signs in with the sign-in's email, which can differ from the record's.
+      username: kind === "pupil" ? r.admission_number ?? null : r.login_email ?? r.email ?? null,
       className: r.class_name ?? null,
       password: null,
       until: null
@@ -259,14 +261,31 @@ export async function resetPasswordsAction(kind: AccountKind, idsIn: string[]): 
       rows.push({ ...base, status: "skipped", note: "No account yet: create one instead" });
       continue;
     }
+    // A learner account made under an older number still signs in with that number, so the slip (which shows the
+    // current number) would not work. Move the sign-in to the current number as part of the reset (school issue,
+    // Dec 2026: learners told "username and password are invalid" after a reset). Only hidden number sign-ins are
+    // moved; a real email address is left alone.
+    let moveTo: string | null = null;
+    if (kind === "pupil" && r.admission_number && r.login_email && isAdmissionLoginEmail(r.login_email)) {
+      const wanted = admissionNumberToEmail(r.admission_number);
+      if (wanted !== r.login_email.toLowerCase()) moveTo = wanted;
+    }
     const password = generateTemporaryPassword();
     const { error: updError } = await service.auth.admin.updateUserById(r.user_id, {
+      ...(moveTo ? { email: moveTo } : {}),
       password,
       email_confirm: true,
       user_metadata: { must_change_password: true, temp_password_expires_at: until }
     });
     if (updError) {
-      rows.push({ ...base, status: "failed", note: friendlyAuthError(updError.message) });
+      const taken = moveTo && /already|exists|registered/i.test(updError.message ?? "");
+      rows.push({
+        ...base,
+        status: "failed",
+        note: taken
+          ? `Another portal account already signs in with ${r.admission_number}. Check whether this learner has a second record, or look on the "No owner" tab.`
+          : friendlyAuthError(updError.message)
+      });
       continue;
     }
     await supabase.rpc("log_account_action", {
@@ -274,7 +293,7 @@ export async function resetPasswordsAction(kind: AccountKind, idsIn: string[]): 
       p_student: kind === "pupil" ? id : null,
       p_guardian: kind === "parent" ? id : null,
       p_user: r.user_id,
-      p_detail: "Temporary password given"
+      p_detail: moveTo ? `Temporary password given; sign-in moved to the current number ${r.admission_number}` : "Temporary password given"
     });
     const kept = await keepCopy(supabase, r.user_id, password);
     rows.push({ ...base, password, until: kept ?? until, status: "reset", note: kept ? null : "The school's copy couldn't be kept: print the slip now" });

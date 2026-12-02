@@ -143,6 +143,13 @@ export default async function AccountsPage({
 
   const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "pupils";
   const q = (sp.q ?? "").trim().toLowerCase();
+  // Every word must appear somewhere, in any order: offices often type the surname first ("Olawale Gbolahan" finds
+  // Gbolahan Olawale), and "GRE 2026 475" finds GRE/2026/475.
+  const qWords = q.split(/[\s/]+/).filter(Boolean);
+  const matchesSearch = (text: string) => {
+    const hay = text.toLowerCase();
+    return qWords.every((w) => hay.includes(w));
+  };
   const classFilter = (sp.class_id ?? "").trim();
   const show = (sp.show ?? "").trim();
 
@@ -212,7 +219,7 @@ export default async function AccountsPage({
       if (show === "school_password") return Boolean(p.user_id && tempUntilByUser.has(p.user_id));
       return true;
     })
-    .filter((p) => !q || `${p.first_name} ${p.last_name} ${p.admission_number ?? ""}`.toLowerCase().includes(q))
+    .filter((p) => !q || matchesSearch(`${p.first_name} ${p.last_name} ${p.admission_number ?? ""}`))
     .map((p) => ({
       id: p.student_id,
       name: `${p.first_name} ${p.last_name}`.trim(),
@@ -229,7 +236,7 @@ export default async function AccountsPage({
         p.account_count > 1
           ? `${p.account_count} sign-ins are linked to this learner.`
           : p.user_id && p.login_matches_number === false
-            ? "This account signs in with an old number. Reset the password to see it, or ask the developer."
+            ? "Still signs in with an older number, so the learner can't sign in with this one. Reset the password: that moves the sign-in to this number."
             : null,
       canCreate: Boolean(p.admission_number),
       cannotCreateReason: p.admission_number ? null : "Needs a number first"
@@ -245,7 +252,7 @@ export default async function AccountsPage({
       if (show === "school_password") return Boolean(g.user_id && tempUntilByUser.has(g.user_id));
       return true;
     })
-    .filter((g) => !q || `${g.full_name} ${g.email ?? ""} ${g.phone ?? ""} ${g.children ?? ""}`.toLowerCase().includes(q))
+    .filter((g) => !q || matchesSearch(`${g.full_name} ${g.email ?? ""} ${g.phone ?? ""} ${g.children ?? ""}`))
     .map((g) => ({
       id: g.guardian_id,
       name: g.full_name,
@@ -449,7 +456,9 @@ export default async function AccountsPage({
             {tab === "pupils" && loginMismatch.length ? (
               <Alert tone="warning" className="print:hidden">
                 {loginMismatch.length} learner account{loginMismatch.length === 1 ? " still signs" : "s still sign"} in with an
-                older number (made before numbers moved with the sign-in). They&apos;re marked below.
+                older number, so {loginMismatch.length === 1 ? "that learner gets" : "those learners get"} &ldquo;invalid&rdquo;
+                with the number they have now. They&apos;re marked below: reset their password and the sign-in moves to
+                the current number.
               </Alert>
             ) : null}
 

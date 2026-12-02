@@ -116,9 +116,11 @@ export default async function AdminStudentsPage({
     .select("id, first_name, last_name, admission_number, level, class_id, status, date_of_birth");
 
   const searchTerm = safeFilterTerm(query);
-  if (searchTerm.length > 0) {
+  // Each word must match a first, middle or last name or the admission number, in any order: the office often
+  // types the surname first ("Olawale Gbolahan" finds Gbolahan Olawale). Repeated .or() filters are ANDed.
+  for (const word of searchTerm.split(" ").filter(Boolean).slice(0, 5)) {
     studentQuery = studentQuery.or(
-      `first_name.ilike.%${searchTerm}%,last_name.ilike.%${searchTerm}%,admission_number.ilike.%${searchTerm}%`
+      `first_name.ilike.%${word}%,middle_name.ilike.%${word}%,last_name.ilike.%${word}%,admission_number.ilike.%${word}%`
     );
   }
   if (levelFilter.length > 0) studentQuery = studentQuery.eq("level", levelFilter);
