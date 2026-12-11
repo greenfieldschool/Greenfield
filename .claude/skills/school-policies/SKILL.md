@@ -98,6 +98,11 @@ Sections added 23 Nov 2026 at the user's request and approved with the rest on 2
   (deadline per term, on time / late shown); admins approve (20/80 tick) or send back with comments; only approved
   tests open to pupils; the policy's format (primary 30 + 5, secondary 50+ and 5) is checked on screen, not enforced.
 
+- Staff attendance (27 Nov 2026): staff-attendance skill. Arrival 7:15 and the closing times per group (teaching,
+  on duty, admin; Friday earlier) from staff `hours`, stored as settings defaulting to the policy. Late and left
+  early are shown, never charged: the corrective-measures penalties stay a management decision. If the policy's
+  times change, change the settings defaults in the migration's successor, the policy text and the Learn Centre guide together.
+
 ## Planned (agreed with the user, not built yet)
 Admission checklist + Terms and Agreements signing,
 rewards and scholarships (points, levels, fee grades), and parents/staff accepting each new policy version.

@@ -74,6 +74,19 @@ integration or a new kind of personal data, or changes who may do something. Rol
   (checks, clears the lock, logs), conductors read malpractice records only. When a rule never matched, check what
   it would allow once it does before fixing it (`supabase-migration/exam-conductor-pglite-test.mjs`).
 - The CRON secret was nearly hard-coded in a function body; it lives in Vault.
+- Saved signatures (`staff_signatures`) were readable by every staff account from 20261103, so any teacher, front
+  desk or nurse could copy the head teacher's signature. Since 20261210 only the owner reads theirs; printing uses
+  the copy on each sign-off (`result_signoffs`, read by admins, front desk, the class's class teachers and
+  signatory, and the signer; from 20261211 also the class's subject teachers; families only through the server after
+  the portal's checks). Signing checks the line, the saved signature and final results in one definer function and
+  logs it (results-and-reports skill).
+- Viewing a whole class's report cards as a subject teacher or Head Teacher/Principal (20261211) builds the report
+  with the service key, because their RLS reaches only their own subjects. That is safe only because
+  `can_view_class_reports(class)` is checked first by the database, the client is used only to read, and writes keep
+  their own checks. Don't reuse `reportClientFor()`'s service client for anything that writes.
+- Staff location (27 Nov 2026): `staff_sign` receives a position once and keeps only the distance from the school
+  building and the reading's accuracy, never the position, and staff see only their own days. Keep it that way
+  (staff-attendance skill).
 
 ## Expert review
 Before calling the work done, answer these as a security and data-protection lead with 30+ years would. Where an

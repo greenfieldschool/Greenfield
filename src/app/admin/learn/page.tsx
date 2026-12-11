@@ -57,7 +57,7 @@ export default function AdminLearnCentrePage() {
           page: { href: "/admin/profile", label: "My profile" },
           steps: [
             "Open My profile from the menu under your name. Add a profile photo (drag it in or upload) and check your name: it appears on messages, records you change and the histories other staff see.",
-            "Draw your signature once under 'Your signature'. Class teachers' signatures go on their own classes' certificates. An admin chooses whose signature goes on the head teacher's line under Settings.",
+            "Draw your signature once under 'Your signature'. It is reused every time you sign results on Result management > Sign results. Changing or removing it later never changes results you have already signed.",
             "To change your password, open Change password from the same menu. Choose one you don't use anywhere else. If you've forgotten it, ask an admin: on Staff & users they can make a one-time sign-in link for you. Sign in with it, then choose a new password here. Nobody can see your password.",
             "Turn emails about messages, spending requests or exam questions on or off with the 'Stop these emails' link in any of those emails, or in Messages → Settings for message emails."
           ]
@@ -428,10 +428,13 @@ export default function AdminLearnCentrePage() {
           page: { href: "/admin/academics/reports", label: "Report cards" },
           steps: [
             "Open Academics > Report cards (/admin/academics/reports) and pick the class and term.",
+            "Who can open them: admins and the class teacher prepare and publish. Teachers who teach a subject in the class, and the class's Head Teacher or Principal, can open the same report cards and certificates to read and print them (marked 'view only' in the class list); they can't change comments or welfare, or publish.",
             "The checklist shows what is missing: subjects not fully scored, learners without welfare ratings, attendance, and comments. Each line links to the page that fixes it.",
-            "Final score = (academic average + welfare) ÷ 2. The academic average is the average of all subject totals; welfare is the average of the weekly welfare scores. Positions are ranked on the final score; learners with no scores are not ranked.",
-            "Write comments on the Comments page: the class teacher for every learner, the head teacher (admin) after. 'Suggest for blanks' fills in a starting comment from the learner's final score to edit.",
-            "Click 'Print all' to print or save all report cards as PDF (one A4 page per learner). 'Hide positions' prints them without positions.",
+            "Final score = (academic average + welfare) ÷ 2. The academic average is the average of all subject totals; welfare is the average of the weekly welfare scores. Positions are ranked on the final score; learners with no scores are not ranked. Report cards show positions only in sections where an admin has turned them on (Settings > Results and certificates); staff lists still show them.",
+            "Write comments on the Comments page: the class teacher for every learner, then an admin adds the Head Teacher's or Principal's. Beside each learner is their term record: welfare week by week (low weeks marked), best subject and the one to work on, exams against class work, attendance, discipline cases and teachers' feedback on assignments. Write the comment from that record.",
+            "'Suggest' beside a box, or 'Suggest for blanks' for the whole class, writes a starting comment from that record (strongest subject, the subject to work on, welfare going up or down, attendance). Always read and edit it; it is only a start.",
+            "Notes appear under a comment that may not match the record: very warm words with a failing score (or harsh words with a high one), praise for conduct when there were discipline cases or low welfare, another learner's name, or the same wording pasted for several learners. They are only checks: you can still save. Every comment change is kept in Results history.",
+            "Click 'Print all' to print or save all report cards as PDF (one A4 page per learner). They follow the section's setting for positions; 'Show positions' or 'Hide positions' changes only that printout.",
             "Click 'Publish report cards'. If anything is still missing you are warned first. Parents and learners then see the same report card on the portal and can print it.",
             "Compulsory welfare weeks are the exception: if an admin made weeks compulsory (Welfare > Compulsory weeks) and some learners haven't been scored for one of them, the checklist shows which and publishing is blocked until they are filled, or until an admin un-ticks the week.",
             "Fees first: on the portal, a report card (and its certificates) only opens once the learner's fees for that term and earlier terms are paid. Until then the parent sees a message with the amount owed and a 'Pay fees' button, and the learner is asked to speak to their parent. Admins see who is held on the Report cards page ('Held from parents: fees owed'). Staff can still print report cards from the dashboard."
@@ -443,7 +446,7 @@ export default function AdminLearnCentrePage() {
           page: { href: "/admin/academics/published", label: "Published results" },
           steps: [
             "Open Result management > Published results. It lists every class result that has been published to parents, newest term first.",
-            "Who sees what: admins and front desk (admissions) see every class; a class teacher sees their own classes. Subject teachers and the nurse don't see this page. Parents and learners see only their own child's report card on the portal.",
+            "Who sees what: admins and front desk (admissions) see every class; a teacher sees the classes they are class teacher of, teach a subject in, or sign for as Head Teacher or Principal. The nurse doesn't see this page. Parents and learners see only their own child's report card on the portal.",
             "Narrow the list by session, term, level or class, or type a learner's name or admission number to find all of their published results.",
             "Click 'View' to see the whole class ranked on the final score, with every subject, the academic average, welfare, final score and grade. 'Print this list' prints it as a broadsheet.",
             "Click 'Report cards' to print the class's report cards (or 'Report card' beside one learner), and 'Excel' to download the class result as a spreadsheet.",
@@ -457,12 +460,27 @@ export default function AdminLearnCentrePage() {
           page: { href: "/admin/academics/reports", label: "Report cards" },
           steps: [
             "Open Academics > Report cards, pick the class and term, then click 'Certificates'.",
-            "Certificates are given automatically from the report cards: 1st, 2nd and 3rd in class on the final score (gold, silver and bronze seals), the best score in each subject, and Gold, Silver or Bronze for welfare (the marks are set per level with the welfare criteria).",
-            "Use the tabs to print only one kind (e.g. Class positions for prize-giving day). Check the 'Who gets a certificate' list, then click Print. Each certificate prints on its own A4 landscape page.",
-            "Signatures: each member of staff signs once under My profile > Your signature, with a finger, stylus or mouse, or by uploading a photo of their signature on white paper. The class teacher's signature goes on their class's certificates; an admin chooses whose signature goes on the head teacher's line (and its title, e.g. Principal) under Settings. The Certificates page shows which signatures are in. A line with no saved signature is left blank to sign by hand.",
-            "Saved signatures also appear on the certificates parents open in the portal. Only the person who saved a signature can change or remove it.",
-            "Print after publishing: until then scores, positions and awards can still change.",
+            "Certificates are given automatically from the report cards. By default: 'Overall Best in Class' (gold seal) and 'Second Overall Best in Class' (silver) on the final score, the best score in each subject, and Gold, Silver or Bronze for welfare (the marks are set per level with the welfare criteria). Learners with the same score share the place ('Joint Overall Best in Class'); two joint best means no second.",
+            "Each section (Nursery & Primary, Junior Secondary, Senior Secondary) can give 1, 2 or 3 top places and turn each kind of certificate on or off: Settings > Results and certificates (admins).",
+            "Use the tabs to print only one kind (e.g. Overall best for prize-giving day). Check the 'Who gets a certificate' list, then click Print. Each certificate prints on its own A4 landscape page.",
+            "Signatures come from Result management > Sign results (see 'Signing results'). The Certificates page shows who has signed. A line nobody has signed is left blank to sign by hand.",
+            "Print after signing and publishing: until then scores, places and awards can still change.",
             "Parents see their child's certificates on the portal under the report card ('View certificates') and can print them, once fees are paid."
+          ]
+        },
+        {
+          id: LEARN.signing,
+          name: "Signing results (e-signatures)",
+          page: { href: "/admin/academics/signing", label: "Sign results" },
+          steps: [
+            "Save your signature once under My profile > Your signature (draw it, or upload a photo of it on white paper). It is reused every time you sign.",
+            "Who signs: the class teacher signs their own class (Teacher assignments). The Head Teacher signs Nursery and Primary classes, and the Junior and Senior Secondary Principals sign theirs. An admin chooses the person for each class under Settings > Results and certificates. To give one person a whole section, tick 'Every class in this section'.",
+            "When every subject sheet of a class is submitted as final (or the results are published), open Result management > Sign results and choose the term. Use 'Read the report cards' beside each class to check what you are signing, then tick the classes and click 'Sign the ticked classes'. One click signs every report card and certificate in those classes; nobody signs learner by learner.",
+            "Your signature, name and the date then print on the report cards (under the comments) and on the certificates, including the copies parents open on the portal. The words under the head's signature (Head Teacher, Principal …) are set per section.",
+            "If results change after signing (a sheet is unlocked, a correction is approved, a score or welfare rating changes), the signature is removed automatically and the class shows 'Ready to sign' again. Sign it again once the results are final.",
+            "Comments count too: changing a Class Teacher's comment after signing removes both signatures; changing the Head Teacher's or Principal's comment removes only theirs. Each class shows how many learners still have no comment; signing is allowed without them, but write them first.",
+            "Signed by mistake? Use 'Take my signature back' and say why. Admins can take back any signature on the same page, but can't sign for someone else.",
+            "Saved signatures are private: nobody else can open yours. Every signature, assignment and settings change is kept in a log that admins can see (Settings > Results and certificates > Recent changes)."
           ]
         },
         {
@@ -833,6 +851,24 @@ export default function AdminLearnCentrePage() {
           ]
         },
         {
+          id: LEARN.staffAttendance,
+          name: "Signing in and out (staff attendance)",
+          page: { href: "/admin/my-attendance", label: "Sign in and out" },
+          steps: [
+            "Every member of staff signs in when they arrive and signs out when they leave, on the dashboard (the card at the top) or on Sign in / out in the menu. Use your phone or a school computer. The staff policy says everyone arrives by 7:15 am; teaching staff close at 3:30 pm (Friday 1:30), staff on duty at 4:00 pm (Friday 2:00) and admin staff at 5:00 pm (Friday 3:00).",
+            "When you press Sign in, your phone asks to share its location the first time: choose Allow. It shares it once, for that press. The school keeps only how far you were from the school building, never where you were, and only you and the admins can see your record.",
+            "If your location can't be found (indoors, location switched off), the page says why and offers 'Sign in without location'. That sign-in is kept, and admins see that the location wasn't checked. If the school has switched on 'Only accept sign-ins at school', you need to be at school with location on.",
+            "Signing in after 7:15 shows as late, by how many minutes. Signing out before your closing time shows as left early. If you come back after signing out, press 'Sign out again' when you leave: the last sign-out counts. If a day is wrong (you forgot to sign out, your phone was off), tell an admin; they can correct it, and the change is saved with their name and the reason.",
+            "Admins: open Management > Staff attendance (/admin/staff-attendance). First, under 'School building & times', stand at the school building (the main entrance is best) and press 'Use my location here', or paste the location from Google Maps, then set how far from the building still counts as at school. The distance is measured outward from the building: 150 m usually takes in the gate, car park and grounds. Check it on the map and save.",
+            "Admins: on the same page, check the times (they start as the staff policy's), choose each person's group (teaching staff, staff on duty or admin staff) and untick anyone who doesn't sign in. Super admin accounts don't sign in unless you tick them.",
+            "Admins: the Day register shows everyone expected on a day, problems first: not signed in, late, away from school or no location, then on time. Use 'Correct this day' to add or change times or remove a sign-in made by mistake (a reason is required), and 'Record an absence instead' for someone away for a reason.",
+            "Admins: under 'Absences & closed days', record sick days, permission, official duty, leave or training (and whether they gave a document), and mark public holidays or mid-term break as closed. Neither counts as an absence. An absence recorded by mistake is withdrawn with a reason, not deleted.",
+            "Admins: the Summary shows each person over a week, month or term: days in, attendance, late (and minutes), left early, no sign-out, absent with no reason, away with a reason, and sign-ins away from school. Print it from the Print button. The Log lists every correction, absence and setting change with who made it.",
+            "School days are weekdays inside the term dates, except closed days. Today isn't counted as an absence until it is over, and absences only count from the first day anyone signed in. Nothing deducts pay: penalties stay a decision for management under the staff policy.",
+            "The figures also appear in the Management pack (Staff attendance), on the dashboard ('Staff today'), and in the pack's history."
+          ]
+        },
+        {
           id: LEARN.managementPack,
           name: "Management Pack (weekly and monthly)",
           page: { href: "/admin/management-pack", label: "Management pack" },
@@ -843,7 +879,8 @@ export default function AdminLearnCentrePage() {
             "'Worth a look' picks out what stands out: attendance under 90%, a class with low attendance, serious or unresolved incidents, overdue fees, a drop in fees collected, applications or correction requests waiting.",
             "The sections: learners and admissions, attendance, fees and money, welfare and behaviour, teaching and learning, star of the week videos (with a link to each video and which classes haven't posted), staff, and communication. Figures marked 'As of today' (learners on roll, fees still owed) are a count right now and have no comparison.",
             "Heads' actions: what the heads (admin accounts) did in the dashboard to manage learners and staff, counted from the records themselves: incidents and discipline recorded, learners' tests unlocked, star videos, head's report card comments, results published, correction requests decided (and how many hours they took on average), locked result sheets reopened, teachers assigned to classes or subjects, reported messages dealt with, messages and announcements sent, and payments, expenses and invoices recorded. A table shows each head's actions by area. Nothing is typed in: a head's work counts when they do it in the dashboard under their own login.",
-            "Staff: how many staff have an account (by role), new staff accounts, teachers with no class or subject (they can't take registers or enter results), and a table of the work each teacher recorded: registers taken, work set, work marked, lesson notes and online classes, least first, with last period's total. Work counts for whoever entered it, so a register an admin took for a class counts for the admin. From the third school day of a week, 'Worth a look' names teachers with a class or subject who have recorded nothing. Staff attendance and leave aren't recorded in the system, so they aren't in the pack.",
+            "Staff: how many staff have an account (by role), new staff accounts, teachers with no class or subject (they can't take registers or enter results), and a table of the work each teacher recorded: registers taken, work set, work marked, lesson notes and online classes, least first, with last period's total. Work counts for whoever entered it, so a register an admin took for a class counts for the admin. From the third school day of a week, 'Worth a look' names teachers with a class or subject who have recorded nothing.",
+            "Staff attendance: staff attendance and on-time figures (also in the headline), late arrivals, leaving before closing time, absences with no reason recorded and sign-ins away from school, with a table per person and the sign-ins to check. 'Worth a look' names staff late 3 times or more and absences with no reason. The figures come from staff signing in and out (see Signing in and out).",
             "Inventory (monthly pack only, at the end): items added to the register, counts updated, pieces newly marked damaged or due for replacement, and items deactivated this month compared with last month; the register as at the month's end (items, pieces, damaged, due for replacement, items not counted in 3 months); by section; items deactivated with their reasons; and who updated the inventory. 'Worth a look' points out items deactivated as lost or stolen and pieces due for replacement.",
             "Attendance = learners present or late ÷ learners marked on the registers. 'Registers taken' compares registers marked with every class on every weekday, so public holidays and half-term lower it.",
             "The figures come straight from what staff record: registers, incidents, payments, expenses, assignments and so on. If a figure looks wrong, check that the records were entered (for example, payments recorded or registers taken).",

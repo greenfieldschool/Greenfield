@@ -18668,6 +18668,695 @@ revoke all on function public.exam_session_details(uuid[]) from public, anon;
 grant execute on function public.exam_session_details(uuid[]) to authenticated;
 
 
+-- ===== From migrations/20261127d_staff_attendance.sql =====
+-- Staff attendance: signing in and out with location (see docs/migrations/20261127d_staff_attendance.sql)
+-- --------------------------------------------------------------------------------------------------------------
+
+-- Settings: one row.
+create table if not exists public.staff_attendance_settings (
+  id boolean primary key default true check (id),
+  arrive_by time not null default '07:15',
+  teaching_close time not null default '15:30',
+  teaching_close_friday time not null default '13:30',
+  duty_close time not null default '16:00',
+  duty_close_friday time not null default '14:00',
+  admin_close time not null default '17:00',
+  admin_close_friday time not null default '15:00',
+  -- false: sign-ins away from school or without a location are kept and flagged; true: they are refused.
+  require_on_site boolean not null default false,
+  -- The first day sign-ins were recorded: absences are only counted from this day (set by the first sign-in).
+  counting_from date,
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+insert into public.staff_attendance_settings (id) values (true) on conflict (id) do nothing;
+
+-- Sign-in places: the school building (and any other campus building).
+create table if not exists public.staff_attendance_sites (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(btrim(name)) between 2 and 80),
+  latitude double precision not null check (latitude between -90 and 90),
+  longitude double precision not null check (longitude between -180 and 180),
+  -- How far from the building still counts as "at school", in metres.
+  radius_m integer not null default 150 check (radius_m between 30 and 2000),
+  active boolean not null default true,
+  created_by uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Who is expected to sign in, and which closing time applies to them. No row = the default for their role.
+create table if not exists public.staff_attendance_people (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  hours_group text not null check (hours_group in ('teaching', 'duty', 'admin')),
+  expected boolean not null default true,
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+-- One row per member of staff per day.
+create table if not exists public.staff_attendance (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles(id) on delete set null,
+  staff_name text not null,
+  work_date date not null,
+  signed_in_at timestamptz not null,
+  -- on_site | away | no_location (location not shared or not available) | not_checked (no school building set yet)
+  -- | by_admin (entered or corrected by an admin)
+  in_place text not null check (in_place in ('on_site', 'away', 'no_location', 'not_checked', 'by_admin')),
+  in_distance_m integer check (in_distance_m >= 0),
+  in_accuracy_m integer check (in_accuracy_m >= 0),
+  in_site_id uuid references public.staff_attendance_sites(id) on delete set null,
+  signed_out_at timestamptz,
+  out_place text check (out_place in ('on_site', 'away', 'no_location', 'not_checked', 'by_admin')),
+  out_distance_m integer check (out_distance_m >= 0),
+  out_accuracy_m integer check (out_accuracy_m >= 0),
+  out_site_id uuid references public.staff_attendance_sites(id) on delete set null,
+  -- The rule that applied that day (snapshot): null on weekends, when nobody is judged late or early.
+  hours_group text check (hours_group in ('teaching', 'duty', 'admin')),
+  due_in time,
+  due_out time,
+  corrected boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint staff_attendance_out_after_in check (signed_out_at is null or signed_out_at >= signed_in_at),
+  constraint staff_attendance_out_place check ((signed_out_at is null) = (out_place is null))
+);
+create unique index if not exists staff_attendance_user_day on public.staff_attendance (user_id, work_date);
+create index if not exists staff_attendance_day on public.staff_attendance (work_date);
+
+-- Absences recorded by an admin (a day or a run of days). Withdrawn, never deleted.
+create table if not exists public.staff_absences (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles(id) on delete set null,
+  staff_name text not null,
+  starts_on date not null,
+  ends_on date not null,
+  reason text not null check (reason in ('sick', 'permission', 'official_duty', 'leave', 'training', 'other')),
+  has_document boolean not null default false,
+  note text check (note is null or length(note) <= 500),
+  recorded_by uuid references public.profiles(id) on delete set null,
+  recorded_by_name text,
+  recorded_at timestamptz not null default now(),
+  withdrawn_at timestamptz,
+  withdrawn_by_name text,
+  withdrawn_reason text,
+  constraint staff_absences_dates check (ends_on >= starts_on and ends_on - starts_on <= 366),
+  constraint staff_absences_other_note check (reason <> 'other' or length(btrim(coalesce(note, ''))) >= 3)
+);
+create index if not exists staff_absences_user on public.staff_absences (user_id, starts_on);
+create index if not exists staff_absences_dates on public.staff_absences (starts_on, ends_on);
+
+-- Days the school is closed (public holidays, mid-term break): nobody is expected to sign in.
+create table if not exists public.staff_attendance_closed_days (
+  day date primary key,
+  reason text not null check (length(btrim(reason)) between 2 and 120),
+  created_by uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now()
+);
+
+-- The log: corrections, absences, settings and places, with who did it.
+create table if not exists public.staff_attendance_events (
+  id uuid primary key default gen_random_uuid(),
+  action text not null,
+  user_id uuid references public.profiles(id) on delete set null,
+  staff_name text,
+  work_date date,
+  details jsonb not null default '{}'::jsonb,
+  reason text,
+  done_by uuid references public.profiles(id) on delete set null,
+  done_by_name text,
+  done_at timestamptz not null default now()
+);
+create index if not exists staff_attendance_events_done_at on public.staff_attendance_events (done_at desc);
+
+-- --------------------------------------------------------------------------------------------------------------
+-- Helpers
+
+-- Metres between two points on the earth (haversine).
+create or replace function public.staff_distance_m(lat1 double precision, lng1 double precision, lat2 double precision, lng2 double precision)
+returns double precision
+language sql
+immutable
+as $$
+  select 2 * 6371000 * asin(sqrt(
+    power(sin(radians(lat2 - lat1) / 2), 2)
+    + cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2)
+  ));
+$$;
+
+-- The closing-time group for a member of staff: their own setting, or teaching for teachers and admin for the rest.
+create or replace function public.staff_hours_group(p_user uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (select hours_group from public.staff_attendance_people where user_id = p_user),
+    case when (select role::text from public.profiles where id = p_user) = 'teacher' then 'teaching' else 'admin' end
+  );
+$$;
+
+create or replace function public.staff_name_of(p_user uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(nullif(btrim(full_name), ''), email, 'Staff member') from public.profiles where id = p_user;
+$$;
+
+-- The times that apply to a person on a day: null on Saturday and Sunday.
+create or replace function public.staff_due_times(p_user uuid, p_day date, out hours_group text, out due_in time, out due_out time)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  s public.staff_attendance_settings;
+  dow int := extract(isodow from p_day);
+begin
+  hours_group := public.staff_hours_group(p_user);
+  if dow > 5 then
+    return;
+  end if;
+  select * into s from public.staff_attendance_settings where id;
+  if s is null then
+    return;
+  end if;
+  due_in := s.arrive_by;
+  due_out := case hours_group
+    when 'teaching' then case when dow = 5 then s.teaching_close_friday else s.teaching_close end
+    when 'duty' then case when dow = 5 then s.duty_close_friday else s.duty_close end
+    else case when dow = 5 then s.admin_close_friday else s.admin_close end
+  end;
+end;
+$$;
+
+-- Where a reading is: the nearest active sign-in place, the distance from that building, and whether it counts.
+create or replace function public.staff_place_of(
+  p_lat double precision, p_lng double precision, p_accuracy double precision,
+  out place text, out distance_m integer, out accuracy_m integer, out site_id uuid, out site_name text
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  best record;
+begin
+  accuracy_m := case when p_accuracy is null or p_accuracy < 0 then null else least(round(p_accuracy), 100000)::int end;
+  if p_lat is null or p_lng is null then
+    place := case when exists (select 1 from public.staff_attendance_sites where active) then 'no_location' else 'not_checked' end;
+    accuracy_m := null;
+    return;
+  end if;
+  if p_lat not between -90 and 90 or p_lng not between -180 and 180 then
+    raise exception 'The location from this device could not be read. Try again.';
+  end if;
+  select s.id, s.name, s.radius_m, public.staff_distance_m(s.latitude, s.longitude, p_lat, p_lng) as d
+    into best
+  from public.staff_attendance_sites s
+  where s.active
+  order by 4
+  limit 1;
+  if best is null then
+    place := 'not_checked';
+    return;
+  end if;
+  distance_m := round(best.d)::int;
+  site_id := best.id;
+  site_name := best.name;
+  -- A phone's reading wobbles: allow up to 50 m of its stated accuracy on top of the radius, never more.
+  place := case when best.d <= best.radius_m + least(coalesce(p_accuracy, 0), 50) then 'on_site' else 'away' end;
+end;
+$$;
+
+create or replace function public.staff_attendance_log(
+  p_action text, p_user uuid, p_day date, p_details jsonb, p_reason text
+)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  insert into public.staff_attendance_events (action, user_id, staff_name, work_date, details, reason, done_by, done_by_name)
+  values (p_action, p_user, case when p_user is null then null else public.staff_name_of(p_user) end, p_day,
+          coalesce(p_details, '{}'::jsonb), p_reason, auth.uid(), public.staff_name_of(auth.uid()));
+$$;
+
+-- --------------------------------------------------------------------------------------------------------------
+-- Signing in and out (every member of staff, for themselves)
+
+create or replace function public.staff_sign(
+  p_action text,
+  p_lat double precision default null,
+  p_lng double precision default null,
+  p_accuracy double precision default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me uuid := auth.uid();
+  now_at timestamptz := now();
+  today date := (now() at time zone 'Africa/Lagos')::date;
+  s public.staff_attendance_settings;
+  loc record;
+  due record;
+  row_ public.staff_attendance;
+begin
+  if me is null or not coalesce(public.is_staff(), false) then
+    raise exception 'Only staff can sign in here.';
+  end if;
+  if p_action not in ('in', 'out') then
+    raise exception 'Choose sign in or sign out.';
+  end if;
+  select * into s from public.staff_attendance_settings where id;
+  select * into loc from public.staff_place_of(p_lat, p_lng, p_accuracy);
+
+  if coalesce(s.require_on_site, false) and loc.place in ('away', 'no_location') then
+    if loc.place = 'away' then
+      raise exception 'You are % m from %. The school only accepts sign-ins at school: try again when you are there.',
+        loc.distance_m, loc.site_name;
+    end if;
+    raise exception 'Your location is needed to sign in. Allow location for this site in your browser and try again.';
+  end if;
+
+  select * into row_ from public.staff_attendance where user_id = me and work_date = today for update;
+
+  if p_action = 'in' then
+    if row_.id is not null then
+      raise exception 'You already signed in today at %.', to_char(row_.signed_in_at at time zone 'Africa/Lagos', 'FMHH12:MI am');
+    end if;
+    select * into due from public.staff_due_times(me, today);
+    insert into public.staff_attendance (user_id, staff_name, work_date, signed_in_at, in_place, in_distance_m, in_accuracy_m,
+                                         in_site_id, hours_group, due_in, due_out)
+    values (me, public.staff_name_of(me), today, now_at, loc.place, loc.distance_m, loc.accuracy_m, loc.site_id,
+            due.hours_group, due.due_in, due.due_out)
+    returning * into row_;
+    update public.staff_attendance_settings set counting_from = today where id and counting_from is null;
+  else
+    if row_.id is null then
+      raise exception 'You haven''t signed in today. Sign in first; an admin can correct the time if you arrived earlier.';
+    end if;
+    if row_.signed_out_at is not null then
+      -- Signing out again (they came back): the last sign-out counts; the earlier one is kept in the log.
+      perform public.staff_attendance_log('signed_out_again', me, today,
+        jsonb_build_object('earlier_sign_out', row_.signed_out_at), null);
+    end if;
+    update public.staff_attendance
+       set signed_out_at = now_at, out_place = loc.place, out_distance_m = loc.distance_m,
+           out_accuracy_m = loc.accuracy_m, out_site_id = loc.site_id
+     where id = row_.id
+    returning * into row_;
+  end if;
+
+  return jsonb_build_object(
+    'action', p_action,
+    'at', case when p_action = 'in' then row_.signed_in_at else row_.signed_out_at end,
+    'place', loc.place,
+    'distance_m', loc.distance_m,
+    'site_name', loc.site_name
+  );
+end;
+$$;
+
+-- --------------------------------------------------------------------------------------------------------------
+-- Admin corrections
+
+-- Set (or clear) a person's sign-in and sign-out for a day. Both null removes the day. A reason is required.
+create or replace function public.staff_attendance_correct(
+  p_user uuid, p_day date, p_in timestamptz, p_out timestamptz, p_reason text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  old public.staff_attendance;
+  due record;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can correct staff attendance.';
+  end if;
+  if length(btrim(coalesce(p_reason, ''))) < 3 then
+    raise exception 'Say why you are making this correction.';
+  end if;
+  if p_day is null or p_day > (now() at time zone 'Africa/Lagos')::date then
+    raise exception 'Choose a day that has already started.';
+  end if;
+  if p_user is null or (select role::text from public.profiles where id = p_user) not in ('super_admin', 'admin', 'teacher', 'front_desk', 'nurse') then
+    raise exception 'Choose a member of staff.';
+  end if;
+  if p_in is null and p_out is not null then
+    raise exception 'Enter the sign-in time as well as the sign-out time.';
+  end if;
+  if p_out is not null and p_out < p_in then
+    raise exception 'The sign-out time must be after the sign-in time.';
+  end if;
+  if p_in is not null and (p_in at time zone 'Africa/Lagos')::date <> p_day then
+    raise exception 'The sign-in time must be on the day you are correcting.';
+  end if;
+  if p_out is not null and (p_out at time zone 'Africa/Lagos')::date <> p_day then
+    raise exception 'The sign-out time must be on the same day.';
+  end if;
+
+  select * into old from public.staff_attendance where user_id = p_user and work_date = p_day for update;
+
+  if p_in is null then
+    if old.id is null then
+      raise exception 'There is nothing to remove for that day.';
+    end if;
+    delete from public.staff_attendance where id = old.id;
+  elsif old.id is null then
+    select * into due from public.staff_due_times(p_user, p_day);
+    insert into public.staff_attendance (user_id, staff_name, work_date, signed_in_at, in_place, signed_out_at, out_place,
+                                         hours_group, due_in, due_out, corrected)
+    values (p_user, public.staff_name_of(p_user), p_day, p_in, 'by_admin', p_out,
+            case when p_out is null then null else 'by_admin' end, due.hours_group, due.due_in, due.due_out, true);
+  else
+    update public.staff_attendance
+       set signed_in_at = p_in,
+           in_place = case when p_in = old.signed_in_at then old.in_place else 'by_admin' end,
+           in_distance_m = case when p_in = old.signed_in_at then old.in_distance_m else null end,
+           in_accuracy_m = case when p_in = old.signed_in_at then old.in_accuracy_m else null end,
+           signed_out_at = p_out,
+           out_place = case when p_out is null then null when p_out is not distinct from old.signed_out_at then old.out_place else 'by_admin' end,
+           out_distance_m = case when p_out is not distinct from old.signed_out_at then old.out_distance_m else null end,
+           out_accuracy_m = case when p_out is not distinct from old.signed_out_at then old.out_accuracy_m else null end,
+           corrected = true
+     where id = old.id;
+  end if;
+
+  perform public.staff_attendance_log('corrected', p_user, p_day,
+    jsonb_build_object('from_in', old.signed_in_at, 'from_out', old.signed_out_at, 'to_in', p_in, 'to_out', p_out),
+    btrim(p_reason));
+end;
+$$;
+
+create or replace function public.staff_absence_record(
+  p_user uuid, p_from date, p_to date, p_reason text, p_has_document boolean, p_note text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  new_id uuid;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can record staff absences.';
+  end if;
+  if p_user is null or (select role::text from public.profiles where id = p_user) not in ('super_admin', 'admin', 'teacher', 'front_desk', 'nurse') then
+    raise exception 'Choose a member of staff.';
+  end if;
+  if p_from is null or p_to is null or p_to < p_from then
+    raise exception 'Choose the first and last day of the absence.';
+  end if;
+  if exists (
+    select 1 from public.staff_absences
+    where user_id = p_user and withdrawn_at is null and starts_on <= p_to and ends_on >= p_from
+  ) then
+    raise exception 'An absence is already recorded for some of these days. Withdraw it first if it is wrong.';
+  end if;
+  insert into public.staff_absences (user_id, staff_name, starts_on, ends_on, reason, has_document, note, recorded_by, recorded_by_name)
+  values (p_user, public.staff_name_of(p_user), p_from, p_to, p_reason, coalesce(p_has_document, false),
+          nullif(btrim(coalesce(p_note, '')), ''), auth.uid(), public.staff_name_of(auth.uid()))
+  returning id into new_id;
+  perform public.staff_attendance_log('absence_recorded', p_user, p_from,
+    jsonb_build_object('absence_id', new_id, 'to', p_to, 'reason', p_reason, 'has_document', coalesce(p_has_document, false)),
+    nullif(btrim(coalesce(p_note, '')), ''));
+  return new_id;
+end;
+$$;
+
+create or replace function public.staff_absence_withdraw(p_id uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  a public.staff_absences;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can withdraw a staff absence.';
+  end if;
+  if length(btrim(coalesce(p_reason, ''))) < 3 then
+    raise exception 'Say why you are withdrawing this absence.';
+  end if;
+  select * into a from public.staff_absences where id = p_id for update;
+  if a.id is null or a.withdrawn_at is not null then
+    raise exception 'That absence was not found, or it was already withdrawn.';
+  end if;
+  update public.staff_absences
+     set withdrawn_at = now(), withdrawn_by_name = public.staff_name_of(auth.uid()), withdrawn_reason = btrim(p_reason)
+   where id = p_id;
+  perform public.staff_attendance_log('absence_withdrawn', a.user_id, a.starts_on,
+    jsonb_build_object('absence_id', a.id, 'to', a.ends_on, 'reason', a.reason), btrim(p_reason));
+end;
+$$;
+
+-- --------------------------------------------------------------------------------------------------------------
+-- Admin set-up (settings, places, people, closed days), each logged
+
+create or replace function public.staff_attendance_save_settings(
+  p_arrive_by time,
+  p_teaching_close time, p_teaching_close_friday time,
+  p_duty_close time, p_duty_close_friday time,
+  p_admin_close time, p_admin_close_friday time,
+  p_require_on_site boolean
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  old public.staff_attendance_settings;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can change staff attendance settings.';
+  end if;
+  if p_arrive_by is null or p_teaching_close is null or p_teaching_close_friday is null or p_duty_close is null
+     or p_duty_close_friday is null or p_admin_close is null or p_admin_close_friday is null then
+    raise exception 'Fill in every time.';
+  end if;
+  if least(p_teaching_close, p_teaching_close_friday, p_duty_close, p_duty_close_friday, p_admin_close, p_admin_close_friday) <= p_arrive_by then
+    raise exception 'Closing times must be after the arrival time.';
+  end if;
+  select * into old from public.staff_attendance_settings where id;
+  update public.staff_attendance_settings
+     set arrive_by = p_arrive_by, teaching_close = p_teaching_close, teaching_close_friday = p_teaching_close_friday,
+         duty_close = p_duty_close, duty_close_friday = p_duty_close_friday, admin_close = p_admin_close,
+         admin_close_friday = p_admin_close_friday, require_on_site = coalesce(p_require_on_site, false),
+         updated_by = auth.uid(), updated_at = now()
+   where id;
+  perform public.staff_attendance_log('settings_changed', null, null,
+    jsonb_build_object('from', to_jsonb(old) - 'updated_by' - 'updated_at' - 'id',
+                       'to', (select to_jsonb(s) - 'updated_by' - 'updated_at' - 'id' from public.staff_attendance_settings s where id)),
+    null);
+end;
+$$;
+
+-- Add (p_id null) or change a sign-in place.
+create or replace function public.staff_attendance_save_site(
+  p_id uuid, p_name text, p_latitude double precision, p_longitude double precision, p_radius_m integer, p_active boolean
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  old public.staff_attendance_sites;
+  out_id uuid;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can set where staff sign in.';
+  end if;
+  if length(btrim(coalesce(p_name, ''))) < 2 then
+    raise exception 'Give the place a name, for example "Main school building".';
+  end if;
+  if p_latitude is null or p_longitude is null or p_latitude not between -90 and 90 or p_longitude not between -180 and 180 then
+    raise exception 'The building''s location is missing or not valid.';
+  end if;
+  if p_radius_m is null or p_radius_m not between 30 and 2000 then
+    raise exception 'The distance from the building must be between 30 and 2,000 metres.';
+  end if;
+  if p_id is null then
+    insert into public.staff_attendance_sites (name, latitude, longitude, radius_m, active)
+    values (btrim(p_name), p_latitude, p_longitude, p_radius_m, coalesce(p_active, true))
+    returning id into out_id;
+  else
+    select * into old from public.staff_attendance_sites where id = p_id for update;
+    if old.id is null then
+      raise exception 'That place was not found.';
+    end if;
+    update public.staff_attendance_sites
+       set name = btrim(p_name), latitude = p_latitude, longitude = p_longitude, radius_m = p_radius_m,
+           active = coalesce(p_active, true), updated_at = now()
+     where id = p_id
+    returning id into out_id;
+  end if;
+  perform public.staff_attendance_log(case when p_id is null then 'place_added' else 'place_changed' end, null, null,
+    jsonb_build_object('place_id', out_id, 'name', btrim(p_name), 'radius_m', p_radius_m, 'active', coalesce(p_active, true),
+                       'moved', old.id is not null and (old.latitude <> p_latitude or old.longitude <> p_longitude),
+                       'from_radius_m', old.radius_m),
+    null);
+  return out_id;
+end;
+$$;
+
+create or replace function public.staff_attendance_set_person(p_user uuid, p_hours_group text, p_expected boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  old record;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can change who signs in.';
+  end if;
+  if p_user is null or (select role::text from public.profiles where id = p_user) not in ('super_admin', 'admin', 'teacher', 'front_desk', 'nurse') then
+    raise exception 'Choose a member of staff.';
+  end if;
+  if p_hours_group not in ('teaching', 'duty', 'admin') then
+    raise exception 'Choose teaching staff, staff on duty or admin staff.';
+  end if;
+  select hours_group, expected into old from public.staff_attendance_people where user_id = p_user;
+  insert into public.staff_attendance_people (user_id, hours_group, expected, updated_by, updated_at)
+  values (p_user, p_hours_group, coalesce(p_expected, true), auth.uid(), now())
+  on conflict (user_id) do update
+    set hours_group = excluded.hours_group, expected = excluded.expected, updated_by = excluded.updated_by, updated_at = now();
+  if old is null or old.hours_group is distinct from p_hours_group or old.expected is distinct from coalesce(p_expected, true) then
+    perform public.staff_attendance_log('person_changed', p_user, null,
+      jsonb_build_object('from_group', old.hours_group, 'to_group', p_hours_group,
+                         'from_expected', old.expected, 'to_expected', coalesce(p_expected, true)),
+      null);
+  end if;
+end;
+$$;
+
+-- Mark a day closed (p_reason set) or open again (p_reason null).
+create or replace function public.staff_attendance_set_closed_day(p_day date, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can mark days the school is closed.';
+  end if;
+  if p_day is null then
+    raise exception 'Choose the day.';
+  end if;
+  if p_reason is null then
+    delete from public.staff_attendance_closed_days where day = p_day;
+    if found then
+      perform public.staff_attendance_log('closed_day_removed', null, p_day, '{}'::jsonb, null);
+    end if;
+    return;
+  end if;
+  if length(btrim(p_reason)) < 2 then
+    raise exception 'Say why the school is closed, for example "Public holiday".';
+  end if;
+  insert into public.staff_attendance_closed_days (day, reason) values (p_day, btrim(p_reason))
+  on conflict (day) do update set reason = excluded.reason;
+  perform public.staff_attendance_log('closed_day_added', null, p_day, '{}'::jsonb, btrim(p_reason));
+end;
+$$;
+
+-- --------------------------------------------------------------------------------------------------------------
+-- Row level security: reads only; every write goes through the functions above.
+
+alter table public.staff_attendance_settings enable row level security;
+alter table public.staff_attendance_sites enable row level security;
+alter table public.staff_attendance_people enable row level security;
+alter table public.staff_attendance enable row level security;
+alter table public.staff_absences enable row level security;
+alter table public.staff_attendance_closed_days enable row level security;
+alter table public.staff_attendance_events enable row level security;
+
+drop policy if exists staff_attendance_settings_staff_select on public.staff_attendance_settings;
+create policy staff_attendance_settings_staff_select on public.staff_attendance_settings
+  for select to authenticated using (coalesce(public.is_staff(), false));
+
+drop policy if exists staff_attendance_sites_staff_select on public.staff_attendance_sites;
+create policy staff_attendance_sites_staff_select on public.staff_attendance_sites
+  for select to authenticated using (coalesce(public.is_staff(), false));
+
+drop policy if exists staff_attendance_closed_days_staff_select on public.staff_attendance_closed_days;
+create policy staff_attendance_closed_days_staff_select on public.staff_attendance_closed_days
+  for select to authenticated using (coalesce(public.is_staff(), false));
+
+drop policy if exists staff_attendance_people_select on public.staff_attendance_people;
+create policy staff_attendance_people_select on public.staff_attendance_people
+  for select to authenticated
+  using (coalesce(public.is_admin(), false) or (user_id = auth.uid() and coalesce(public.is_staff(), false)));
+
+drop policy if exists staff_attendance_select on public.staff_attendance;
+create policy staff_attendance_select on public.staff_attendance
+  for select to authenticated
+  using (coalesce(public.is_admin(), false) or (user_id = auth.uid() and coalesce(public.is_staff(), false)));
+
+drop policy if exists staff_absences_select on public.staff_absences;
+create policy staff_absences_select on public.staff_absences
+  for select to authenticated
+  using (coalesce(public.is_admin(), false) or (user_id = auth.uid() and coalesce(public.is_staff(), false)));
+
+drop policy if exists staff_attendance_events_admin_select on public.staff_attendance_events;
+create policy staff_attendance_events_admin_select on public.staff_attendance_events
+  for select to authenticated using (coalesce(public.is_admin(), false));
+
+revoke all on public.staff_attendance_settings, public.staff_attendance_sites, public.staff_attendance_people,
+  public.staff_attendance, public.staff_absences, public.staff_attendance_closed_days, public.staff_attendance_events
+  from anon;
+revoke insert, update, delete, truncate on public.staff_attendance_settings, public.staff_attendance_sites,
+  public.staff_attendance_people, public.staff_attendance, public.staff_absences, public.staff_attendance_closed_days,
+  public.staff_attendance_events
+  from authenticated;
+grant select on public.staff_attendance_settings, public.staff_attendance_sites, public.staff_attendance_people,
+  public.staff_attendance, public.staff_absences, public.staff_attendance_closed_days, public.staff_attendance_events
+  to authenticated;
+
+-- Functions: helpers are internal; the app calls the rest.
+revoke all on function public.staff_distance_m(double precision, double precision, double precision, double precision) from public, anon;
+revoke all on function public.staff_hours_group(uuid) from public, anon, authenticated;
+revoke all on function public.staff_name_of(uuid) from public, anon, authenticated;
+revoke all on function public.staff_due_times(uuid, date) from public, anon, authenticated;
+revoke all on function public.staff_place_of(double precision, double precision, double precision) from public, anon, authenticated;
+revoke all on function public.staff_attendance_log(text, uuid, date, jsonb, text) from public, anon, authenticated;
+
+revoke all on function public.staff_sign(text, double precision, double precision, double precision) from public, anon;
+revoke all on function public.staff_attendance_correct(uuid, date, timestamptz, timestamptz, text) from public, anon;
+revoke all on function public.staff_absence_record(uuid, date, date, text, boolean, text) from public, anon;
+revoke all on function public.staff_absence_withdraw(uuid, text) from public, anon;
+revoke all on function public.staff_attendance_save_settings(time, time, time, time, time, time, time, boolean) from public, anon;
+revoke all on function public.staff_attendance_save_site(uuid, text, double precision, double precision, integer, boolean) from public, anon;
+revoke all on function public.staff_attendance_set_person(uuid, text, boolean) from public, anon;
+revoke all on function public.staff_attendance_set_closed_day(date, text) from public, anon;
+grant execute on function public.staff_sign(text, double precision, double precision, double precision) to authenticated;
+grant execute on function public.staff_attendance_correct(uuid, date, timestamptz, timestamptz, text) to authenticated;
+grant execute on function public.staff_absence_record(uuid, date, date, text, boolean, text) to authenticated;
+grant execute on function public.staff_absence_withdraw(uuid, text) to authenticated;
+grant execute on function public.staff_attendance_save_settings(time, time, time, time, time, time, time, boolean) to authenticated;
+grant execute on function public.staff_attendance_save_site(uuid, text, double precision, double precision, integer, boolean) to authenticated;
+grant execute on function public.staff_attendance_set_person(uuid, text, boolean) to authenticated;
+grant execute on function public.staff_attendance_set_closed_day(date, text) to authenticated;
+
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- CBT exams after power cuts and network failures: moving exams, lock settings, answers saved in batches, set
@@ -20651,3 +21340,1017 @@ create index if not exists student_attendance_class_date_idx on public.student_a
 create index if not exists exam_tests_created_by_idx on public.exam_tests(created_by);
 
 reset lock_timeout;
+
+-- Results and certificates by section, who signs them, and e-signatures (see docs/migrations/20261210_result_signing.sql)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 1. Sections
+-- ---------------------------------------------------------------------------------------------------------------
+
+-- The section a class belongs to, worked out from its level and name. "JSS 1", "jss1" → junior; "SS 1", "SSS1",
+-- "S.S.S 2", "Senior 1" → senior; any other secondary class → junior (an admin can change it).
+create or replace function public.class_section_for(p_level public.school_level, p_name text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select case
+    when p_level = 'secondary' then
+      case when regexp_replace(lower(coalesce(p_name, '')), '[^a-z0-9]', '', 'g') ~ '^(ss|senior)' then 'senior_secondary'
+           else 'junior_secondary' end
+    else 'nursery_primary'
+  end;
+$$;
+
+alter table public.classes add column if not exists section text;
+
+update public.classes set section = public.class_section_for(level, name) where section is null;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'classes_section_check') then
+    alter table public.classes add constraint classes_section_check
+      check (section in ('nursery_primary', 'junior_secondary', 'senior_secondary'));
+  end if;
+end $$;
+
+alter table public.classes alter column section set not null;
+
+-- New classes get a section from their level and name; a class whose level changes gets one that fits the level.
+-- An admin's choice between junior and senior for a secondary class is kept.
+create or replace function public.classes_section_follows_level()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.section is null
+     or (new.level <> 'secondary' and new.section <> 'nursery_primary')
+     or (new.level = 'secondary' and new.section = 'nursery_primary') then
+    new.section := public.class_section_for(new.level, new.name);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists classes_section_follows_level on public.classes;
+create trigger classes_section_follows_level
+  before insert or update of level, name, section on public.classes
+  for each row execute function public.classes_section_follows_level();
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 2. The log (written only by the functions below)
+-- ---------------------------------------------------------------------------------------------------------------
+
+create table if not exists public.result_signing_log (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  actor_id uuid references auth.users(id) on delete set null,
+  actor_name text,
+  event text not null check (event in (
+    'settings_changed', 'signatory_set', 'signatory_removed', 'section_changed', 'signed', 'withdrawn', 'lapsed'
+  )),
+  section text,
+  class_id uuid references public.classes(id) on delete set null,
+  class_name text,
+  academic_term_id uuid references public.academic_terms(id) on delete set null,
+  signoff_id uuid,
+  detail jsonb
+);
+
+create index if not exists result_signing_log_at_idx on public.result_signing_log(at desc);
+
+alter table public.result_signing_log enable row level security;
+
+drop policy if exists result_signing_log_admin_select on public.result_signing_log;
+create policy result_signing_log_admin_select
+  on public.result_signing_log
+  for select
+  to authenticated
+  using ((select coalesce(public.is_admin(), false)));
+
+revoke insert, update, delete, truncate on public.result_signing_log from anon, authenticated;
+revoke all on public.result_signing_log from anon;
+
+-- Internal: one log line with the signed-in person's name as it is now.
+create or replace function public.log_result_signing(
+  p_event text,
+  p_section text default null,
+  p_class uuid default null,
+  p_class_name text default null,
+  p_term uuid default null,
+  p_signoff uuid default null,
+  p_detail jsonb default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  who uuid := auth.uid();
+  who_name text;
+begin
+  if who is not null then
+    select coalesce(p.full_name, p.email) into who_name from public.profiles p where p.id = who;
+  end if;
+  insert into public.result_signing_log (actor_id, actor_name, event, section, class_id, class_name, academic_term_id, signoff_id, detail)
+  values (who, coalesce(who_name, case when who is null then 'System' end), p_event, p_section, p_class, p_class_name, p_term, p_signoff, p_detail);
+end;
+$$;
+
+revoke all on function public.log_result_signing(text, text, uuid, text, uuid, uuid, jsonb) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 3. Settings per section
+-- ---------------------------------------------------------------------------------------------------------------
+
+create table if not exists public.result_section_settings (
+  section text primary key check (section in ('nursery_primary', 'junior_secondary', 'senior_secondary')),
+  -- Class positions (overall and per subject) on report cards.
+  show_positions boolean not null default false,
+  -- Certificates for the top places in class, and how many places (1 = best only, 2 = best and second, 3).
+  award_top_places boolean not null default true,
+  top_places smallint not null default 2 check (top_places between 1 and 3),
+  award_best_in_subject boolean not null default true,
+  award_welfare boolean not null default true,
+  -- Printed under the head's signature, e.g. Head Teacher, Principal, Headmistress.
+  signatory_title text not null check (length(btrim(signatory_title)) between 2 and 40),
+  -- Print saved signatures on report cards and certificates (off = blank lines to sign by hand).
+  print_signatures boolean not null default true,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references auth.users(id) on delete set null
+);
+
+insert into public.result_section_settings (section, signatory_title)
+values ('nursery_primary', 'Head Teacher'), ('junior_secondary', 'Principal'), ('senior_secondary', 'Principal')
+on conflict (section) do nothing;
+
+alter table public.result_section_settings enable row level security;
+
+drop policy if exists result_section_settings_staff_select on public.result_section_settings;
+create policy result_section_settings_staff_select
+  on public.result_section_settings
+  for select
+  to authenticated
+  using ((select coalesce(public.is_staff(), false)));
+
+revoke insert, update, delete, truncate on public.result_section_settings from anon, authenticated;
+revoke all on public.result_section_settings from anon;
+
+create or replace function public.set_result_section_settings(
+  p_section text,
+  p_show_positions boolean,
+  p_award_top_places boolean,
+  p_top_places integer,
+  p_award_best_in_subject boolean,
+  p_award_welfare boolean,
+  p_signatory_title text,
+  p_print_signatures boolean
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  before_row public.result_section_settings%rowtype;
+  after_row public.result_section_settings%rowtype;
+  v_title text := regexp_replace(btrim(coalesce(p_signatory_title, '')), '\s+', ' ', 'g');
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can change the results and certificates settings.' using errcode = '42501';
+  end if;
+  if p_section is null or p_section not in ('nursery_primary', 'junior_secondary', 'senior_secondary') then
+    raise exception 'Choose a section.';
+  end if;
+  if p_top_places is null or p_top_places not between 1 and 3 then
+    raise exception 'Choose 1, 2 or 3 top places.';
+  end if;
+  if length(v_title) not between 2 and 40 then
+    raise exception 'Type the title printed under the signature (2 to 40 letters), e.g. Head Teacher or Principal.';
+  end if;
+
+  select * into before_row from public.result_section_settings where section = p_section for update;
+
+  insert into public.result_section_settings as s (
+    section, show_positions, award_top_places, top_places, award_best_in_subject, award_welfare, signatory_title,
+    print_signatures, updated_at, updated_by
+  )
+  values (
+    p_section, coalesce(p_show_positions, false), coalesce(p_award_top_places, false), p_top_places,
+    coalesce(p_award_best_in_subject, false), coalesce(p_award_welfare, false), v_title,
+    coalesce(p_print_signatures, false), now(), auth.uid()
+  )
+  on conflict (section) do update set
+    show_positions = excluded.show_positions,
+    award_top_places = excluded.award_top_places,
+    top_places = excluded.top_places,
+    award_best_in_subject = excluded.award_best_in_subject,
+    award_welfare = excluded.award_welfare,
+    signatory_title = excluded.signatory_title,
+    print_signatures = excluded.print_signatures,
+    updated_at = excluded.updated_at,
+    updated_by = excluded.updated_by
+  returning * into after_row;
+
+  if before_row.section is null
+     or (to_jsonb(before_row) - 'updated_at' - 'updated_by') is distinct from (to_jsonb(after_row) - 'updated_at' - 'updated_by') then
+    perform public.log_result_signing(
+      'settings_changed', p_section,
+      p_detail => jsonb_build_object(
+        'before', to_jsonb(before_row) - 'updated_at' - 'updated_by' - 'section',
+        'after', to_jsonb(after_row) - 'updated_at' - 'updated_by' - 'section'
+      )
+    );
+  end if;
+end;
+$$;
+
+revoke all on function public.set_result_section_settings(text, boolean, boolean, integer, boolean, boolean, text, boolean) from public, anon;
+grant execute on function public.set_result_section_settings(text, boolean, boolean, integer, boolean, boolean, text, boolean) to authenticated;
+
+-- An admin moves a secondary class between junior and senior secondary (the only choice a level leaves open).
+create or replace function public.set_class_section(p_class uuid, p_section text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  c record;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can change a class''s section.' using errcode = '42501';
+  end if;
+  select id, name, level, section into c from public.classes where id = p_class for update;
+  if c.id is null then
+    raise exception 'That class could not be found.';
+  end if;
+  if c.level <> 'secondary' or p_section not in ('junior_secondary', 'senior_secondary') then
+    raise exception 'Only secondary classes can be moved, between junior and senior secondary.';
+  end if;
+  if c.section = p_section then
+    return;
+  end if;
+  update public.classes set section = p_section, updated_at = now() where id = p_class;
+  perform public.log_result_signing('section_changed', p_section, p_class, c.name,
+    p_detail => jsonb_build_object('from', c.section, 'to', p_section));
+end;
+$$;
+
+revoke all on function public.set_class_section(uuid, text) from public, anon;
+grant execute on function public.set_class_section(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 4. Who signs as Head Teacher / Principal, per class
+-- ---------------------------------------------------------------------------------------------------------------
+
+create table if not exists public.result_signatories (
+  class_id uuid primary key references public.classes(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  assigned_by uuid references auth.users(id) on delete set null,
+  assigned_at timestamptz not null default now()
+);
+
+create index if not exists result_signatories_user_idx on public.result_signatories(user_id);
+
+alter table public.result_signatories enable row level security;
+
+drop policy if exists result_signatories_staff_select on public.result_signatories;
+create policy result_signatories_staff_select
+  on public.result_signatories
+  for select
+  to authenticated
+  using ((select coalesce(public.is_staff(), false)));
+
+revoke insert, update, delete, truncate on public.result_signatories from anon, authenticated;
+revoke all on public.result_signatories from anon;
+
+-- Classes the signed-in person signs as Head Teacher / Principal (for cheap access rules).
+create or replace function public.rls_signatory_class_ids()
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(array_agg(class_id), '{}'::uuid[]) from public.result_signatories where user_id = auth.uid();
+$$;
+
+revoke all on function public.rls_signatory_class_ids() from public, anon;
+grant execute on function public.rls_signatory_class_ids() to authenticated;
+
+-- Admins give (p_user) or take away (p_user null) the head's signing line for a list of classes.
+-- Only admins and teachers can sign. Returns how many classes changed.
+create or replace function public.set_class_signatories(p_class_ids uuid[], p_user uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  c record;
+  old_user uuid;
+  v_role text;
+  changed integer := 0;
+  names jsonb;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can choose who signs results.' using errcode = '42501';
+  end if;
+  if p_class_ids is null or cardinality(p_class_ids) = 0 then
+    raise exception 'Tick at least one class.';
+  end if;
+  if p_user is not null then
+    select role::text into v_role from public.profiles where id = p_user;
+    if v_role is null or v_role not in ('super_admin', 'admin', 'teacher') then
+      raise exception 'Only admins and teachers can sign results. Choose someone with a teacher or admin account.';
+    end if;
+  end if;
+
+  for c in select id, name, section from public.classes where id = any(p_class_ids) order by name loop
+    select user_id into old_user from public.result_signatories where class_id = c.id for update;
+    if p_user is null then
+      if old_user is null then continue; end if;
+      delete from public.result_signatories where class_id = c.id;
+    else
+      if old_user = p_user then continue; end if;
+      insert into public.result_signatories (class_id, user_id, assigned_by, assigned_at)
+      values (c.id, p_user, auth.uid(), now())
+      on conflict (class_id) do update set user_id = excluded.user_id, assigned_by = excluded.assigned_by, assigned_at = excluded.assigned_at;
+    end if;
+    select jsonb_build_object(
+      'from', old_user, 'from_name', (select coalesce(full_name, email) from public.profiles where id = old_user),
+      'to', p_user, 'to_name', (select coalesce(full_name, email) from public.profiles where id = p_user)
+    ) into names;
+    perform public.log_result_signing(case when p_user is null then 'signatory_removed' else 'signatory_set' end,
+      c.section, c.id, c.name, p_detail => names);
+    changed := changed + 1;
+  end loop;
+  return changed;
+end;
+$$;
+
+revoke all on function public.set_class_signatories(uuid[], uuid) from public, anon;
+grant execute on function public.set_class_signatories(uuid[], uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 5. Signatures given to a class's results for a term
+-- ---------------------------------------------------------------------------------------------------------------
+
+create table if not exists public.result_signoffs (
+  id uuid primary key default gen_random_uuid(),
+  -- Kept (as null) if the class is deleted; class_name still says which class it was.
+  class_id uuid references public.classes(id) on delete set null,
+  class_name text not null,
+  academic_term_id uuid not null references public.academic_terms(id) on delete cascade,
+  line text not null check (line in ('class_teacher', 'head')),
+  signed_by uuid references auth.users(id) on delete set null,
+  -- Copies made when signing, on purpose: what was signed, as it was signed.
+  signed_name text not null,
+  signed_title text not null,
+  signature text not null check (signature like 'data:image/png;base64,%' and length(signature) <= 400000),
+  signed_at timestamptz not null default now(),
+  -- Set when the signature stops counting: withdrawn, or the results changed after signing.
+  ended_at timestamptz,
+  ended_reason text,
+  ended_by uuid references auth.users(id) on delete set null,
+  constraint result_signoffs_ended check ((ended_at is null) = (ended_reason is null))
+);
+
+create unique index if not exists result_signoffs_one_current
+  on public.result_signoffs(class_id, academic_term_id, line)
+  where ended_at is null and class_id is not null;
+create index if not exists result_signoffs_term_idx on public.result_signoffs(academic_term_id, class_id);
+
+alter table public.result_signoffs enable row level security;
+
+-- Read by the staff who print the class's results (admins, front desk through Published results, the class's
+-- class teachers), the class's Head Teacher / Principal, and whoever signed. Parents and pupils see signatures only
+-- printed on their own child's report card (the portal reads them on the server after its own checks).
+drop policy if exists result_signoffs_select on public.result_signoffs;
+create policy result_signoffs_select
+  on public.result_signoffs
+  for select
+  to authenticated
+  using (
+    (select coalesce(public.is_admin(), false))
+    or (select public.current_role()) = 'front_desk'
+    or class_id = any ((select public.rls_teacher_class_ids())::uuid[])
+    or class_id = any ((select public.rls_signatory_class_ids())::uuid[])
+    or signed_by = (select auth.uid())
+  );
+
+revoke insert, update, delete, truncate on public.result_signoffs from anon, authenticated;
+revoke all on public.result_signoffs from anon;
+
+-- Final = the class's term results are published, or every subject on its report cards has its sheet submitted as
+-- final. (The same subjects as the report card: the class's subjects plus any subject with a sheet this term.)
+create or replace function public.results_are_final(p_class uuid, p_term uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with subjects as (
+    select subject_id from public.class_subjects where class_id = p_class
+    union
+    select subject_id from public.academic_assessments
+    where class_id = p_class and academic_term_id = p_term and on_result_sheet = true
+  )
+  select coalesce(
+    exists (
+      select 1 from public.result_publications
+      where scope = 'term_results' and class_id = p_class and academic_term_id = p_term
+    )
+    or (
+      exists (select 1 from subjects)
+      and not exists (
+        select 1 from subjects s
+        where not exists (
+          select 1 from public.result_sheet_locks l
+          where l.class_id = p_class and l.academic_term_id = p_term and l.subject_id = s.subject_id
+        )
+      )
+    ),
+    false
+  );
+$$;
+
+revoke all on function public.results_are_final(uuid, uuid) from public, anon;
+grant execute on function public.results_are_final(uuid, uuid) to authenticated;
+
+-- Sign a list of classes for a term on one line ('class_teacher' or 'head'). Returns one row per class with what
+-- happened: signed, already_signed, signed_by_other, not_yours, not_final, not_found. Signing one class never stops
+-- the others: the page shows which ones need something first.
+create or replace function public.sign_class_results(p_term uuid, p_class_ids uuid[], p_line text)
+returns table (class_id uuid, class_name text, outcome text)
+language plpgsql
+security definer
+set search_path = public
+as $$
+#variable_conflict use_column
+declare
+  who uuid := auth.uid();
+  v_role text := public.current_role();
+  sig record;
+  c record;
+  v_title text;
+  v_existing record;
+  v_id uuid;
+begin
+  if who is null or v_role is null or v_role not in ('super_admin', 'admin', 'teacher') then
+    raise exception 'Only teachers and admins can sign results.' using errcode = '42501';
+  end if;
+  if p_line is null or p_line not in ('class_teacher', 'head') then
+    raise exception 'Choose which line to sign.';
+  end if;
+  if not exists (select 1 from public.academic_terms where id = p_term) then
+    raise exception 'That term could not be found.';
+  end if;
+  select signature, signed_name into sig from public.staff_signatures where user_id = who;
+  if sig.signature is null then
+    raise exception 'Save your signature on My profile first.';
+  end if;
+
+  for c in
+    select x.id as wanted, cl.id, cl.name, cl.section
+    from (select distinct unnest(coalesce(p_class_ids, '{}'::uuid[])) as id) x
+    left join public.classes cl on cl.id = x.id
+  loop
+    if c.id is null then
+      class_id := c.wanted; class_name := null; outcome := 'not_found'; return next; continue;
+    end if;
+    class_id := c.id; class_name := c.name;
+
+    if p_line = 'class_teacher' and not coalesce(public.teacher_has_class(c.id), false) then
+      outcome := 'not_yours'; return next; continue;
+    end if;
+    if p_line = 'head' and not exists (
+      select 1 from public.result_signatories rs where rs.class_id = c.id and rs.user_id = who
+    ) then
+      outcome := 'not_yours'; return next; continue;
+    end if;
+    if not public.results_are_final(c.id, p_term) then
+      outcome := 'not_final'; return next; continue;
+    end if;
+
+    select so.id, so.signed_by into v_existing
+    from public.result_signoffs so
+    where so.class_id = c.id and so.academic_term_id = p_term and so.line = p_line and so.ended_at is null;
+    if v_existing.id is not null then
+      outcome := case when v_existing.signed_by = who then 'already_signed' else 'signed_by_other' end;
+      return next; continue;
+    end if;
+
+    if p_line = 'head' then
+      select signatory_title into v_title from public.result_section_settings where section = c.section;
+      v_title := coalesce(v_title, case c.section when 'nursery_primary' then 'Head Teacher' else 'Principal' end);
+    else
+      v_title := 'Class Teacher';
+    end if;
+
+    v_id := null;
+    insert into public.result_signoffs (class_id, class_name, academic_term_id, line, signed_by, signed_name, signed_title, signature)
+    values (c.id, c.name, p_term, p_line, who, sig.signed_name, v_title, sig.signature)
+    on conflict (class_id, academic_term_id, line) where ended_at is null and class_id is not null do nothing
+    returning id into v_id;
+
+    if v_id is null then
+      outcome := 'signed_by_other'; return next; continue;
+    end if;
+    perform public.log_result_signing('signed', c.section, c.id, c.name, p_term, v_id,
+      jsonb_build_object('line', p_line, 'title', v_title, 'name', sig.signed_name));
+    outcome := 'signed'; return next;
+  end loop;
+end;
+$$;
+
+revoke all on function public.sign_class_results(uuid, uuid[], text) from public, anon;
+grant execute on function public.sign_class_results(uuid, uuid[], text) to authenticated;
+
+-- Take a signature back (the person who signed it, or an admin), with a reason.
+create or replace function public.withdraw_result_signoff(p_id uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  so record;
+  v_reason text := regexp_replace(btrim(coalesce(p_reason, '')), '\s+', ' ', 'g');
+begin
+  select s.*, cl.section into so
+  from public.result_signoffs s left join public.classes cl on cl.id = s.class_id
+  where s.id = p_id for update of s;
+  if so.id is null then
+    raise exception 'That signature could not be found.';
+  end if;
+  if not (so.signed_by = auth.uid() or coalesce(public.is_admin(), false)) then
+    raise exception 'Only the person who signed, or an admin, can take a signature back.' using errcode = '42501';
+  end if;
+  if so.ended_at is not null then
+    return;
+  end if;
+  if length(v_reason) < 3 then
+    raise exception 'Say why the signature is being taken back.';
+  end if;
+  update public.result_signoffs
+  set ended_at = now(), ended_reason = 'Taken back: ' || v_reason, ended_by = auth.uid()
+  where id = p_id;
+  perform public.log_result_signing('withdrawn', so.section, so.class_id, so.class_name, so.academic_term_id, so.id,
+    jsonb_build_object('line', so.line, 'reason', v_reason, 'signed_by_name', so.signed_name));
+end;
+$$;
+
+revoke all on function public.withdraw_result_signoff(uuid, text) from public, anon;
+grant execute on function public.withdraw_result_signoff(uuid, text) to authenticated;
+
+-- When the results of a class and term change after they were signed, the signatures stop counting. Every change to
+-- scores, columns, welfare ratings and every unlock is written to result_audit_log, so this one trigger sees them all.
+create or replace function public.result_signoffs_lapse_on_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  so record;
+begin
+  if new.class_id is null or new.academic_term_id is null then
+    return new;
+  end if;
+  if new.action not in (
+    'score_added', 'score_changed', 'score_deleted', 'column_added', 'column_changed', 'column_removed',
+    'rating_added', 'rating_changed', 'rating_deleted', 'sheet_unlocked', 'correction_approved'
+  ) then
+    return new;
+  end if;
+  for so in
+    update public.result_signoffs s
+    set ended_at = now(), ended_reason = 'Results changed after signing', ended_by = null
+    where s.class_id = new.class_id and s.academic_term_id = new.academic_term_id and s.ended_at is null
+    returning s.id, s.class_id, s.class_name, s.academic_term_id, s.line, s.signed_name
+  loop
+    perform public.log_result_signing('lapsed', (select section from public.classes where id = so.class_id),
+      so.class_id, so.class_name, so.academic_term_id, so.id,
+      jsonb_build_object('line', so.line, 'signed_by_name', so.signed_name, 'because', new.action, 'what', new.column_label));
+  end loop;
+  return new;
+end;
+$$;
+
+revoke all on function public.result_signoffs_lapse_on_change() from public, anon, authenticated;
+
+drop trigger if exists result_signoffs_lapse_on_change on public.result_audit_log;
+create trigger result_signoffs_lapse_on_change
+  after insert on public.result_audit_log
+  for each row execute function public.result_signoffs_lapse_on_change();
+
+-- The Sign results page: the caller's classes for a term on each line they hold, with whether each is ready.
+create or replace function public.my_result_signing(p_term uuid)
+returns table (
+  class_id uuid,
+  class_name text,
+  section text,
+  line text,
+  title text,
+  is_final boolean,
+  subjects_total integer,
+  subjects_submitted integer,
+  published boolean,
+  signoff_id uuid,
+  signed_by_me boolean,
+  signed_name text,
+  signed_at timestamptz,
+  last_ended_reason text,
+  last_ended_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with mine as (
+    select tca.class_id, 'class_teacher'::text as line
+    from public.teacher_class_assignments tca
+    where tca.teacher_id = auth.uid() and tca.active = true
+      and public.current_role() in ('super_admin', 'admin', 'teacher')
+    union
+    select rs.class_id, 'head'::text
+    from public.result_signatories rs
+    where rs.user_id = auth.uid()
+      and public.current_role() in ('super_admin', 'admin', 'teacher')
+  ),
+  subj as (
+    select m.class_id, cs.subject_id from mine m join public.class_subjects cs on cs.class_id = m.class_id
+    union
+    select m.class_id, a.subject_id from mine m
+    join public.academic_assessments a on a.class_id = m.class_id and a.academic_term_id = p_term and a.on_result_sheet = true
+  )
+  select
+    cl.id, cl.name, cl.section, m.line,
+    case when m.line = 'head'
+      then coalesce(st.signatory_title, case cl.section when 'nursery_primary' then 'Head Teacher' else 'Principal' end)
+      else 'Class Teacher' end,
+    public.results_are_final(cl.id, p_term),
+    (select count(*)::int from subj s where s.class_id = cl.id),
+    (select count(*)::int from subj s
+      where s.class_id = cl.id and exists (
+        select 1 from public.result_sheet_locks l
+        where l.class_id = cl.id and l.academic_term_id = p_term and l.subject_id = s.subject_id)),
+    exists (select 1 from public.result_publications p
+      where p.scope = 'term_results' and p.class_id = cl.id and p.academic_term_id = p_term),
+    cur.id, cur.signed_by = auth.uid(), cur.signed_name, cur.signed_at,
+    lastend.ended_reason, lastend.ended_at
+  from mine m
+  join public.classes cl on cl.id = m.class_id and cl.active = true
+  left join public.result_section_settings st on st.section = cl.section
+  left join public.result_signoffs cur
+    on cur.class_id = cl.id and cur.academic_term_id = p_term and cur.line = m.line and cur.ended_at is null
+  left join lateral (
+    select e.ended_reason, e.ended_at from public.result_signoffs e
+    where e.class_id = cl.id and e.academic_term_id = p_term and e.line = m.line and e.ended_at is not null
+    order by e.ended_at desc limit 1
+  ) lastend on true
+  where p_term is not null
+  order by cl.section, cl.name, m.line;
+$$;
+
+revoke all on function public.my_result_signing(uuid) from public, anon;
+grant execute on function public.my_result_signing(uuid) to authenticated;
+
+-- Admins: every active class for a term, with who should sign each line and who has.
+create or replace function public.result_signing_overview(p_term uuid)
+returns table (
+  class_id uuid,
+  class_name text,
+  section text,
+  is_final boolean,
+  class_teacher_names text,
+  class_teacher_signoff_id uuid,
+  class_teacher_signed_name text,
+  class_teacher_signed_at timestamptz,
+  head_title text,
+  head_name text,
+  head_signoff_id uuid,
+  head_signed_name text,
+  head_signed_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+#variable_conflict use_column
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can see every class''s signatures.' using errcode = '42501';
+  end if;
+  return query
+  select
+    cl.id, cl.name, cl.section,
+    public.results_are_final(cl.id, p_term),
+    (select string_agg(coalesce(p.full_name, p.email), ', ' order by p.full_name)
+      from public.teacher_class_assignments t join public.profiles p on p.id = t.teacher_id
+      where t.class_id = cl.id and t.active = true),
+    ct.id, ct.signed_name, ct.signed_at,
+    coalesce(st.signatory_title, case cl.section when 'nursery_primary' then 'Head Teacher' else 'Principal' end),
+    (select coalesce(p.full_name, p.email) from public.result_signatories rs join public.profiles p on p.id = rs.user_id where rs.class_id = cl.id),
+    hd.id, hd.signed_name, hd.signed_at
+  from public.classes cl
+  left join public.result_section_settings st on st.section = cl.section
+  left join public.result_signoffs ct
+    on ct.class_id = cl.id and ct.academic_term_id = p_term and ct.line = 'class_teacher' and ct.ended_at is null
+  left join public.result_signoffs hd
+    on hd.class_id = cl.id and hd.academic_term_id = p_term and hd.line = 'head' and hd.ended_at is null
+  where cl.active = true
+  order by case cl.section when 'nursery_primary' then 0 when 'junior_secondary' then 1 else 2 end, cl.name;
+end;
+$$;
+
+revoke all on function public.result_signing_overview(uuid) from public, anon;
+grant execute on function public.result_signing_overview(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 6. Saved signatures are private to their owner
+-- ---------------------------------------------------------------------------------------------------------------
+
+drop policy if exists staff_signatures_staff_select on public.staff_signatures;
+drop policy if exists staff_signatures_own_select on public.staff_signatures;
+create policy staff_signatures_own_select
+  on public.staff_signatures
+  for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+-- Admins see who has saved a signature (not the signature itself), to choose who signs.
+create or replace function public.staff_signature_holders()
+returns setof uuid
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can see who has saved a signature.' using errcode = '42501';
+  end if;
+  return query select user_id from public.staff_signatures;
+end;
+$$;
+
+revoke all on function public.staff_signature_holders() from public, anon;
+grant execute on function public.staff_signature_holders() to authenticated;
+
+comment on column public.school_settings.head_teacher_id is
+  'No longer used (10 Dec 2026): who signs as Head Teacher / Principal is now chosen per class in result_signatories.';
+
+notify pgrst, 'reload schema';
+
+-- Who may view a class's report cards (see docs/migrations/20261211_report_card_viewers.sql)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 1. Classes a teacher may view
+-- ---------------------------------------------------------------------------------------------------------------
+
+create or replace function public.report_viewer_class_ids()
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case when public.current_role() = 'teacher' then coalesce((
+    select array_agg(distinct x.class_id)
+    from (
+      select tca.class_id from public.teacher_class_assignments tca where tca.teacher_id = auth.uid() and tca.active = true
+      union
+      select tsa.class_id from public.teacher_subject_assignments tsa where tsa.teacher_id = auth.uid() and tsa.active = true
+      union
+      select rs.class_id from public.result_signatories rs where rs.user_id = auth.uid()
+    ) x
+    where x.class_id is not null
+  ), '{}'::uuid[]) else '{}'::uuid[] end;
+$$;
+
+revoke all on function public.report_viewer_class_ids() from public, anon;
+grant execute on function public.report_viewer_class_ids() to authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 2. May this person view the class's report cards?
+-- ---------------------------------------------------------------------------------------------------------------
+
+create or replace function public.can_view_class_reports(p_class uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(public.is_admin(), false)
+    or (p_class is not null and p_class = any (public.report_viewer_class_ids()));
+$$;
+
+revoke all on function public.can_view_class_reports(uuid) from public, anon;
+grant execute on function public.can_view_class_reports(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 3. Published results archive
+-- ---------------------------------------------------------------------------------------------------------------
+
+create or replace function public.can_view_published_results(p_class uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(public.is_admin(), false)
+    or coalesce(public.current_role() = 'front_desk', false)
+    or (p_class is not null and p_class = any (public.report_viewer_class_ids()));
+$$;
+
+revoke all on function public.can_view_published_results(uuid) from public, anon;
+grant execute on function public.can_view_published_results(uuid) to authenticated;
+
+-- Same rule, written so the checks that don't depend on the row run once per query, not once per row.
+drop policy if exists published_results_select on public.published_results;
+create policy published_results_select
+  on public.published_results
+  for select
+  to authenticated
+  using (
+    (select coalesce(public.is_admin(), false))
+    or (select public.current_role()) = 'front_desk'
+    or class_id = any ((select public.report_viewer_class_ids())::uuid[])
+  );
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 4. Signatures print for the same teachers
+-- ---------------------------------------------------------------------------------------------------------------
+
+drop policy if exists result_signoffs_select on public.result_signoffs;
+create policy result_signoffs_select
+  on public.result_signoffs
+  for select
+  to authenticated
+  using (
+    (select coalesce(public.is_admin(), false))
+    or (select public.current_role()) = 'front_desk'
+    or class_id = any ((select public.report_viewer_class_ids())::uuid[])
+    or signed_by = (select auth.uid())
+  );
+
+notify pgrst, 'reload schema';
+
+-- Report card comments logged; signatures end when comments change (see docs/migrations/20261212_report_comment_log.sql)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 1. Log comment changes
+-- ---------------------------------------------------------------------------------------------------------------
+
+create or replace function public.report_card_comments_log()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  r record;
+  v_line text;
+  v_old text;
+  v_new text;
+  v_action text;
+begin
+  -- An upsert that finds the row fires only the UPDATE path here (AFTER INSERT doesn't run for it), so each change
+  -- is logged once.
+  r := coalesce(new, old);
+  foreach v_line in array array['class_teacher', 'head'] loop
+    v_old := case when tg_op = 'INSERT' then null
+                  when v_line = 'class_teacher' then nullif(btrim(old.class_teacher_comment), '')
+                  else nullif(btrim(old.head_comment), '') end;
+    v_new := case when tg_op = 'DELETE' then null
+                  when v_line = 'class_teacher' then nullif(btrim(new.class_teacher_comment), '')
+                  else nullif(btrim(new.head_comment), '') end;
+    if v_old is distinct from v_new then
+      v_action := case when v_old is null then 'comment_added' when v_new is null then 'comment_removed' else 'comment_changed' end;
+      perform public.log_result_event(
+        v_action, r.class_id, null, r.academic_term_id, null, r.student_id, null,
+        case when v_line = 'class_teacher' then 'Class teacher''s comment' else 'Head''s comment' end,
+        null, null, null,
+        jsonb_build_object('line', v_line, 'old', v_old, 'new', v_new)
+      );
+    end if;
+  end loop;
+  return null;
+end;
+$$;
+
+revoke all on function public.report_card_comments_log() from public, anon, authenticated;
+
+drop trigger if exists report_card_comments_log on public.report_card_comments;
+create trigger report_card_comments_log
+  after insert or update or delete on public.report_card_comments
+  for each row execute function public.report_card_comments_log();
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 2. Signatures end when comments change
+-- ---------------------------------------------------------------------------------------------------------------
+
+create or replace function public.result_signoffs_lapse_on_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  so record;
+  v_lines text[];
+  v_reason text;
+begin
+  if new.class_id is null or new.academic_term_id is null then
+    return new;
+  end if;
+  if new.action in ('comment_added', 'comment_changed', 'comment_removed') then
+    -- The head signs over the class teacher's comment as well as their own; the class teacher only over theirs.
+    v_lines := case when new.detail ->> 'line' = 'head' then array['head'] else array['class_teacher', 'head'] end;
+    v_reason := 'Comments changed after signing';
+  elsif new.action in (
+    'score_added', 'score_changed', 'score_deleted', 'column_added', 'column_changed', 'column_removed',
+    'rating_added', 'rating_changed', 'rating_deleted', 'sheet_unlocked', 'correction_approved'
+  ) then
+    v_lines := array['class_teacher', 'head'];
+    v_reason := 'Results changed after signing';
+  else
+    return new;
+  end if;
+  for so in
+    update public.result_signoffs s
+    set ended_at = now(), ended_reason = v_reason, ended_by = null
+    where s.class_id = new.class_id and s.academic_term_id = new.academic_term_id and s.ended_at is null
+      and s.line = any (v_lines)
+    returning s.id, s.class_id, s.class_name, s.academic_term_id, s.line, s.signed_name
+  loop
+    perform public.log_result_signing('lapsed', (select section from public.classes where id = so.class_id),
+      so.class_id, so.class_name, so.academic_term_id, so.id,
+      jsonb_build_object('line', so.line, 'signed_by_name', so.signed_name, 'because', new.action, 'what', new.column_label));
+  end loop;
+  return new;
+end;
+$$;
+
+revoke all on function public.result_signoffs_lapse_on_change() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 3. Comment counts for Sign results
+-- ---------------------------------------------------------------------------------------------------------------
+
+create or replace function public.result_comment_counts(p_term uuid, p_classes uuid[])
+returns table (class_id uuid, learners integer, class_teacher_done integer, head_done integer)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+#variable_conflict use_column
+declare
+  v_by_history boolean;
+begin
+  if p_term is null or p_classes is null then
+    return;
+  end if;
+  -- The same roster rule as class_members_in_term: the class history for the term when the school keeps one.
+  v_by_history := exists (select 1 from public.student_class_terms x where x.academic_term_id = p_term);
+  return query
+    with allowed as (
+      select c.id from unnest(p_classes) as c(id) where public.can_view_class_reports(c.id)
+    ),
+    members as (
+      select h.class_id as cid, h.student_id as sid
+      from public.student_class_terms h
+      join public.students s on s.id = h.student_id
+      where v_by_history and h.academic_term_id = p_term and h.class_id in (select id from allowed)
+        and s.status::text <> 'inactive'
+      union all
+      select s.class_id, s.id
+      from public.students s
+      where not v_by_history and s.class_id in (select id from allowed) and s.status::text <> 'inactive'
+    )
+    select m.cid,
+           count(*)::integer,
+           (count(*) filter (where nullif(btrim(rc.class_teacher_comment), '') is not null))::integer,
+           (count(*) filter (where nullif(btrim(rc.head_comment), '') is not null))::integer
+    from members m
+    left join public.report_card_comments rc on rc.student_id = m.sid and rc.academic_term_id = p_term
+    group by m.cid;
+end;
+$$;
+
+revoke all on function public.result_comment_counts(uuid, uuid[]) from public, anon;
+grant execute on function public.result_comment_counts(uuid, uuid[]) to authenticated;
+
+notify pgrst, 'reload schema';

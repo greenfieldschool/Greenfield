@@ -9,6 +9,7 @@ import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { buttonClasses } from "@/components/ui/button";
 import { LEARN } from "@/lib/learn-guides";
+import { formatLagosDateTime } from "@/lib/lagos-dates";
 
 // Every change to results, recorded by the database itself (see docs/migrations/20261023_result_audit.sql).
 // Admins see everything; teachers see the classes and subjects they teach (enforced by RLS).
@@ -50,7 +51,10 @@ const actions: Record<string, { label: string; tone: BadgeTone }> = {
   correction_requested: { label: "Correction requested", tone: "gold" },
   correction_approved: { label: "Correction approved", tone: "green" },
   correction_rejected: { label: "Correction rejected", tone: "red" },
-  correction_withdrawn: { label: "Correction withdrawn", tone: "slate" }
+  correction_withdrawn: { label: "Correction withdrawn", tone: "slate" },
+  comment_added: { label: "Comment written", tone: "green" },
+  comment_changed: { label: "Comment changed", tone: "gold" },
+  comment_removed: { label: "Comment removed", tone: "red" }
 };
 
 const groups: Record<string, string[]> = {
@@ -58,7 +62,8 @@ const groups: Record<string, string[]> = {
   columns: ["column_added", "column_changed", "column_removed"],
   welfare: ["rating_added", "rating_changed", "rating_deleted"],
   locks: ["sheet_submitted", "sheet_unlocked", "published", "republished", "unpublished"],
-  corrections: ["correction_requested", "correction_approved", "correction_rejected", "correction_withdrawn"]
+  corrections: ["correction_requested", "correction_approved", "correction_rejected", "correction_withdrawn"],
+  comments: ["comment_added", "comment_changed", "comment_removed"]
 };
 
 function str(v: string | string[] | undefined) {
@@ -137,7 +142,7 @@ export default async function ResultAuditPage({
         learn={LEARN.corrections}
         eyebrow="Academics"
         title="Results history"
-        description={`Every score entered, changed or deleted, every column change, welfare rating, submission, correction request, unlock, publish and unpublish — with who did it and when. The database writes this record itself; nobody can edit or delete it.${
+        description={`Every score entered, changed or deleted, every column change, welfare rating, report card comment, submission, correction request, unlock, publish and unpublish — with who did it and when. The database writes this record itself; nobody can edit or delete it.${
           access.isTeacher ? " You see the classes and subjects you teach." : ""
         }`}
       />
@@ -199,6 +204,7 @@ export default async function ResultAuditPage({
                 <option value="welfare">Welfare ratings</option>
                 <option value="locks">Submit / unlock / publish</option>
                 <option value="corrections">Correction requests</option>
+                <option value="comments">Report card comments</option>
               </select>
             </div>
             <div className="flex items-end gap-2">
@@ -251,20 +257,15 @@ export default async function ResultAuditPage({
                       typeof r.detail?.remarks === "string" ? r.detail.remarks : null,
                       r.detail?.because === "column removed" ? "Column was removed" : null,
                       r.detail?.via === "merge" ? "Moved when merging duplicates" : null,
-                      typeof r.detail?.old_title === "string" ? `Renamed from “${r.detail.old_title}”` : null
+                      typeof r.detail?.old_title === "string" ? `Renamed from “${r.detail.old_title}”` : null,
+                      r.action.startsWith("comment_") && typeof r.detail?.old === "string" ? `Was: “${r.detail.old}”` : null,
+                      r.action.startsWith("comment_") && typeof r.detail?.new === "string" ? `Now: “${r.detail.new}”` : null
                     ].filter(Boolean);
                     const isMax = r.action.startsWith("column_");
                     return (
                       <tr key={r.id}>
                         <td className="whitespace-nowrap text-xs text-slate-600">
-                          {new Date(r.at).toLocaleString("en-GB", {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                            timeZone: "Africa/Lagos"
-                          })}
+                          {formatLagosDateTime(r.at)}
                         </td>
                         <td>
                           <div className="font-medium text-slate-900">{r.actor_name ?? "Unknown"}</div>

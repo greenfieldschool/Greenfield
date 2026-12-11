@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
-import { Award, CheckCircle2, CircleAlert, EyeOff, FileText, HeartHandshake, MessageSquareText, Printer, Send } from "lucide-react";
+import { Award, CheckCircle2, CircleAlert, EyeOff, FileText, HeartHandshake, MessageSquareText, PenLine, Printer, Send } from "lucide-react";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getTeacherAccess } from "@/lib/teacher-access";
 import { archivePublishedResults } from "@/lib/published-results";
 import { buildClassReport, ordinal } from "@/lib/term-report";
+import { displayOf } from "@/lib/result-display";
+import { loadSigningStatus } from "@/lib/signatures";
+import { formatLagosDateTime } from "@/lib/lagos-dates";
 import { feeHolds } from "@/lib/fee-hold";
 import UrlToast from "@/components/url-toast";
 import ConfirmActionButton from "@/components/confirm-action-button";
@@ -15,7 +18,7 @@ import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ButtonLink, buttonClasses } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { canManageClassReports, ClassTermPicker, loadReportPicker, reportsBack, reportsUrl } from "./_shared";
+import { canManageClassReports, ClassTermPicker, loadReportViewPicker, reportClientFor, reportsBack, reportsUrl } from "./_shared";
 import { LEARN, learnHref } from "@/lib/learn-guides";
 
 const PATH = "/admin/academics/reports";
@@ -133,12 +136,15 @@ export default async function AdminReportCardsPage({
 
   const sp = (await searchParams) ?? {};
   const access = await getTeacherAccess(supabase);
-  const picker = await loadReportPicker(supabase, access);
+  const picker = await loadReportViewPicker(supabase, access);
   const classId = str(sp.class_id);
   const termId = str(sp.term_id) || (classId ? picker.activeTermId : "");
-  const allowed = classId ? canManageClassReports(access, classId) : true;
+  // Class teachers and admins prepare and publish; subject teachers and the class's Head Teacher / Principal only view.
+  const route = classId ? await reportClientFor(supabase, access, classId) : null;
+  const allowed = !classId || Boolean(route?.client);
+  const viewOnly = Boolean(route?.viewOnly);
 
-  const report = classId && termId && allowed ? await buildClassReport(supabase, classId, termId) : null;
+  const report = classId && termId && route?.client ? await buildClassReport(route.client, classId, termId) : null;
   const { data: me } = access.userId
     ? await supabase.from("profiles").select("role").eq("id", access.userId).maybeSingle()
     : { data: null };
@@ -149,6 +155,8 @@ export default async function AdminReportCardsPage({
   const holds = isAdmin && report ? await feeHolds(supabase, report.students.map((r) => r.student.id), report.term) : null;
   const heldCount = holds ? Array.from(holds.values()).filter((h) => h.status === "held").length : 0;
   const ratingCriteria = report?.welfareCriteria.filter((x) => x.source === "rating").length ?? 0;
+  const headTitle = report ? displayOf(report).signatoryTitle : "Head Teacher";
+  const signing = report && !viewOnly ? await loadSigningStatus(route!.client!, report) : null;
   const params = { class_id: classId, term_id: termId };
 
   const missing: string[] = [];
@@ -169,16 +177,20 @@ export default async function AdminReportCardsPage({
         learn={LEARN.reportCards}
         eyebrow="Academics"
         title="Report cards"
-        description="The termly result sheet for each learner: every subject with its CA and exam scores, welfare, the final score ((academic average + welfare) ÷ 2) with its grade, positions and comments. Check everything is complete, then publish."
+        description={
+          viewOnly
+            ? "The termly result sheet for each learner, to read and print. Only the class teacher and admins prepare and publish them."
+            : "The termly result sheet for each learner: every subject with its CA and exam scores, welfare, the final score ((academic average + welfare) ÷ 2) with its grade, comments and signatures (positions only where the section shows them). Check everything is complete, sign, then publish."
+        }
       />
 
       <Card>
         <CardHeader title="Choose a class and term" />
         <CardBody>
-          <ClassTermPicker action={PATH} classes={picker.classes} terms={picker.terms} classId={classId} termId={termId} />
+          <ClassTermPicker action={PATH} classes={picker.classes} terms={picker.terms} classId={classId} termId={termId} viewOnlyIds={picker.viewOnlyIds} />
           {access.isTeacher && !picker.classes.length ? (
             <Alert tone="warning" className="mt-4">
-              Report cards are prepared by class teachers. You are not the class teacher of any class.
+              You can open the report cards of classes you are class teacher of, teach a subject in, or sign for. None are assigned to you yet.
             </Alert>
           ) : null}
         </CardBody>
@@ -189,9 +201,15 @@ export default async function AdminReportCardsPage({
           <EmptyState icon={FileText} title="No class open" description="Choose a class and term to see its report cards." />
         </Card>
       ) : !allowed ? (
-        <Alert tone="danger">Only the class teacher of this class or an admin can open its report cards.</Alert>
+        <Alert tone="danger">
+          {route && "reason" in route && route.reason === "no-service"
+            ? "These report cards can't be shown right now (the school's server key isn't set). Please tell an admin."
+            : "You can open the report cards of classes you are class teacher of, teach a subject in, or sign for. This isn't one of them."}
+        </Alert>
       ) : !report ? (
         <Alert tone="danger">That class or term could not be found.</Alert>
+      ) : viewOnly ? (
+        <ViewOnlyReports report={report} params={params} />
       ) : (
         <>
           <div className="grid gap-6 lg:grid-cols-3">
@@ -270,11 +288,24 @@ export default async function AdminReportCardsPage({
                 />
                 <Check
                   ok={c!.classCommentsDone === n}
-                  label={`Comments · class teacher ${c!.classCommentsDone}/${n}, head teacher ${c!.headCommentsDone}/${n}`}
-                  detail="The class teacher writes a comment for every learner; the head teacher (admin) adds theirs."
+                  label={`Comments · Class Teacher ${c!.classCommentsDone}/${n}, ${headTitle} ${c!.headCommentsDone}/${n}`}
+                  detail={`The class teacher writes a comment for every learner from their term record; an admin adds the ${headTitle}'s.`}
                   href={reportsUrl(`${PATH}/comments`, params)}
                   action="Write comments"
                 />
+                {signing?.ready ? (
+                  <Check
+                    ok={Boolean(signing.classTeacher.signed && signing.head.signed)}
+                    label={`Signatures · Class Teacher ${signing.classTeacher.signed ? "signed" : "not yet"}, ${headTitle} ${signing.head.signed ? "signed" : signing.head.name ? "not yet" : "nobody chosen"}`}
+                    detail={
+                      signing.printSignatures
+                        ? "Optional. Signatures given on Sign results print on every report card and certificate. They are removed if results or comments change afterwards."
+                        : "Optional. This section prints blank lines to sign by hand (Settings → Results and certificates)."
+                    }
+                    href={reportsUrl("/admin/academics/signing", { term_id: params.term_id })}
+                    action="Sign results"
+                  />
+                ) : null}
               </ul>
             </Card>
 
@@ -296,7 +327,7 @@ export default async function AdminReportCardsPage({
               <CardBody className="space-y-4">
                 <p className="text-sm text-slate-700">
                   {report.publication
-                    ? `Published ${new Date(report.publication.published_at).toLocaleString()}. Parents and learners in ${report.cls.name} can see these report cards.`
+                    ? `Published ${formatLagosDateTime(report.publication.published_at)}. Parents and learners in ${report.cls.name} can see these report cards.`
                     : "Not published. Parents and learners cannot see these report cards yet."}
                 </p>
                 <form className="flex flex-wrap gap-2">
@@ -380,6 +411,10 @@ export default async function AdminReportCardsPage({
                   <ButtonLink href={reportsUrl(`${PATH}/certificates`, params)} variant="secondary" size="sm">
                     <Award className="h-4 w-4" aria-hidden="true" />
                     Certificates
+                  </ButtonLink>
+                  <ButtonLink href={reportsUrl("/admin/academics/signing", { term_id: params.term_id })} variant="secondary" size="sm">
+                    <PenLine className="h-4 w-4" aria-hidden="true" />
+                    Sign results
                   </ButtonLink>
                   <ButtonLink href={reportsUrl(`${PATH}/comments`, params)} variant="secondary" size="sm">
                     <MessageSquareText className="h-4 w-4" aria-hidden="true" />
@@ -517,5 +552,79 @@ export default async function AdminReportCardsPage({
         </>
       )}
     </div>
+  );
+}
+
+// Subject teachers and the class's Head Teacher / Principal: the report cards to read and print, nothing to change.
+function ViewOnlyReports({ report, params }: { report: NonNullable<Awaited<ReturnType<typeof buildClassReport>>>; params: { class_id: string; term_id: string } }) {
+  const showPositions = displayOf(report).showPositions;
+  return (
+    <>
+      <Alert tone="info" title="View only">
+        You can read and print these report cards and certificates because you teach in {report.cls.name} or sign its results. Only the class teacher and
+        admins can change comments or welfare, or publish. {report.publication ? "These results are published." : "These results are not published yet, so they can still change."}
+      </Alert>
+      <div className="flex flex-wrap gap-2">
+        <ButtonLink href={reportsUrl(`${PATH}/print`, params)} variant="secondary" size="sm">
+          <Printer className="h-4 w-4" aria-hidden="true" />
+          View or print all
+        </ButtonLink>
+        <ButtonLink href={reportsUrl(`${PATH}/certificates`, params)} variant="secondary" size="sm">
+          <Award className="h-4 w-4" aria-hidden="true" />
+          Certificates
+        </ButtonLink>
+        <ButtonLink href={reportsUrl("/admin/academics/signing", { term_id: params.term_id })} variant="secondary" size="sm">
+          <PenLine className="h-4 w-4" aria-hidden="true" />
+          Sign results
+        </ButtonLink>
+      </div>
+      <Card>
+        <CardHeader title="Learners" description="Final score = (academic average + welfare) ÷ 2. Welfare is the average of the weekly welfare scores." />
+        {report.students.length ? (
+          <div className="gf-table-wrap">
+            <table className="gf-table min-w-[560px]">
+              <thead>
+                <tr>
+                  <th>Learner</th>
+                  <th className="text-right">Academic</th>
+                  <th className="text-right">Welfare</th>
+                  <th className="text-right">Final score</th>
+                  <th className="text-center">Grade</th>
+                  {showPositions ? <th className="text-center">Position</th> : null}
+                  <th className="text-right">Report card</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.students
+                  .slice()
+                  .sort((a, b) => a.student.last_name.localeCompare(b.student.last_name) || a.student.first_name.localeCompare(b.student.first_name))
+                  .map((r) => (
+                    <tr key={r.student.id}>
+                      <td>
+                        <div className="font-semibold text-slate-900">
+                          {r.student.last_name} {r.student.first_name}
+                        </div>
+                        {r.student.admission_number ? <div className="text-xs text-slate-500">{r.student.admission_number}</div> : null}
+                      </td>
+                      <td className="text-right tabular-nums">{r.academicAverage ?? "—"}</td>
+                      <td className="text-right tabular-nums">{r.welfare.percent ?? "—"}</td>
+                      <td className="text-right font-semibold tabular-nums">{r.termTotal ?? "—"}</td>
+                      <td className="text-center">{r.termGrade ?? "—"}</td>
+                      {showPositions ? <td className="text-center tabular-nums">{r.position ? ordinal(r.position) : "—"}</td> : null}
+                      <td className="text-right">
+                        <Link className="text-sm font-semibold text-brand-green-700 hover:underline" href={reportsUrl(`${PATH}/print`, { ...params, student_id: r.student.id })}>
+                          View
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState icon={FileText} title="No learners in this class" />
+        )}
+      </Card>
+    </>
   );
 }

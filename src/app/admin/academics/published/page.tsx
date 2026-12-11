@@ -27,7 +27,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ButtonLink, buttonClasses } from "@/components/ui/button";
 
 // Published results (issue 10): every class + term whose results have been published, for school management,
-// front desk (admissions) and class teachers (their own classes). Read-only: publishing and unpublishing stay on
+// front desk (admissions) and teachers (classes they are class teacher of, teach a subject in or sign for; 20261211). Read-only: publishing and unpublishing stay on
 // Report cards. Data comes from the archive copies (lib/published-results.ts).
 
 const PATH = "/admin/academics/published";
@@ -113,7 +113,7 @@ export default async function PublishedResultsPage({
         <Card>
           <EmptyState
             icon={Archive}
-            title="Published results are for school management, front desk and class teachers"
+            title="Published results are for school management, front desk and teachers"
             description="Ask an admin if you need to see a class's published results."
           />
         </Card>
@@ -127,8 +127,8 @@ export default async function PublishedResultsPage({
         <Card>
           <EmptyState
             icon={Archive}
-            title="You're not the class teacher of any class"
-            description="Class teachers see the published results of their own classes here. Ask an admin to assign you as class teacher under Teacher assignments."
+            title="No classes yet"
+            description="Teachers see the published results of the classes they are class teacher of, teach a subject in, or sign for. Ask an admin to assign you under Teacher assignments."
           />
         </Card>
       </div>

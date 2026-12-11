@@ -1,7 +1,9 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { LEARN, learnHref } from "@/lib/learn-guides";
 import {
   ArrowRight,
+  UserRoundCheck,
   CalendarCheck,
   FileSpreadsheet,
   GraduationCap,
@@ -29,6 +31,8 @@ export type DashboardData = {
     openExamSessions: number | null;
   };
   attendanceToday: { present: number; absent: number; late: number; expected: number } | null;
+  /** Admins: staff sign-ins today (null when staff sign-in isn't set up or for other roles). */
+  staffToday: { signedIn: number; expected: number; late: number; flagged: number; notIn: number; pastArrival: boolean } | null;
   openSessions: Array<{ id: string; testName: string; className: string; endsLabel: string }>;
   finance: {
     collectedThisMonth: number;
@@ -70,7 +74,7 @@ const quickActions: QuickAction[] = [
   { href: "/admin/classes", label: "Class lists", description: "Check and fix registers", icon: School, tone: "slate" }
 ];
 
-export default function DashboardView({ data }: { data: DashboardData }) {
+export default function DashboardView({ data, signIn }: { data: DashboardData; signIn?: ReactNode }) {
   const actions = quickActions.filter((a) => data.isAdmin || !a.adminOnly);
   const att = data.attendanceToday;
   const marked = att ? att.present + att.absent + att.late : 0;
@@ -91,6 +95,34 @@ export default function DashboardView({ data }: { data: DashboardData }) {
           </a>
         </p>
       </div>
+
+      {/* The signed-in person's own sign-in for today */}
+      {signIn}
+
+      {data.staffToday ? (
+        <Link
+          href="/admin/staff-attendance"
+          className="flex flex-col gap-2 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-card transition hover:border-brand-green-200 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span className="flex items-center gap-3">
+            <span className={cn("inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", toneStyles.green.icon)}>
+              <UserRoundCheck className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span>
+              <span className="block text-sm font-semibold text-slate-900">Staff today</span>
+              <span className="block text-sm text-slate-600">
+                {data.staffToday.signedIn} of {data.staffToday.expected} signed in
+                {data.staffToday.late ? ` · ${data.staffToday.late} late` : ""}
+                {data.staffToday.flagged ? ` · ${data.staffToday.flagged} away from school or no location` : ""}
+                {data.staffToday.pastArrival && data.staffToday.notIn ? ` · ${data.staffToday.notIn} not in yet` : ""}
+              </span>
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1 text-sm font-semibold text-brand-green">
+            Staff attendance <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </span>
+        </Link>
+      ) : null}
 
       {/* Key numbers */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -218,7 +218,10 @@ export default async function PortalHelpPage() {
                 <strong>Final score = (academic average + welfare) ÷ 2.</strong> The academic average is the average of the subject totals (each out of 100).
                 The welfare score is explained below.
               </p>
-              <p className="mt-2">The grade comes from the final score. The grading key is printed at the bottom of the report card.</p>
+              <p className="mt-2">
+                The grade comes from the final score. The grading key is printed at the bottom of the report card. Class positions are shown only where the
+                school has chosen to show them.
+              </p>
             </>
           )
         },
@@ -240,9 +243,9 @@ export default async function PortalHelpPage() {
           q: "Who gets a certificate?",
           a: (
             <p>
-              The top three in each class, the best in each subject, and every learner with a Gold, Silver or Bronze welfare award. If there is one, you&apos;ll see
-              &ldquo;View certificates&rdquo; above the report card. Certificates carry the class teacher&apos;s and head teacher&apos;s signatures and can be
-              printed or saved.
+              The overall best in each class (usually the best and second best), the best in each subject, and every learner with a Gold, Silver or Bronze welfare
+              award, as the school chooses for each section. If there is one, you&apos;ll see &ldquo;View certificates&rdquo; above the report card.
+              Certificates and report cards carry the signatures of the class teacher and the Head Teacher or Principal, and can be printed or saved.
             </p>
           )
         },

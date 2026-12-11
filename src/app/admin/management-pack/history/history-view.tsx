@@ -24,6 +24,8 @@ const COLUMNS: Array<{ id: string; label: string; format: MiFormat; monthOnly?: 
   { id: "handedIn", label: "Work handed in", format: "count" },
   { id: "onRoll", label: "Learners on roll", format: "count" },
   { id: "teachersActive", label: "Teachers active", format: "count" },
+  { id: "staffOnTime", label: "Staff on time", format: "percent" },
+  { id: "staffAttendance", label: "Staff attendance", format: "percent" },
   { id: "starVideosRate", label: "Star videos", format: "percent" },
   { id: "headActions", label: "Head actions", format: "count" },
   { id: "owed", label: "Still owed", format: "money" },

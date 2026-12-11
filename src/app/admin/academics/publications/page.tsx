@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { buildClassReport } from "@/lib/term-report";
 import { archivePublishedResults } from "@/lib/published-results";
-import SubmitButton from "@/components/submit-button";
 import UrlToast from "@/components/url-toast";
 import { firstOrNull } from "@/lib/relations";
 import { EyeOff, FileSpreadsheet, Megaphone, Send } from "lucide-react";
@@ -14,12 +13,11 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ButtonLink } from "@/components/ui/button";
 import { LEARN } from "@/lib/learn-guides";
-
-type YearRow = { id: string; name: string };
-
-type TermRow = { id: string; name: string };
-
-type ClassRow = { id: string; level: string; name: string };
+import { formatLagosDate } from "@/lib/lagos-dates";
+import ConfirmSubmitButton from "@/components/confirm-submit-button";
+import { buttonClasses } from "@/components/ui/button";
+import { getTeacherAccess } from "@/lib/teacher-access";
+import { loadReportPicker } from "../reports/_shared";
 
 type PublicationRow = {
   id: string;
@@ -35,8 +33,6 @@ type PublicationRow = {
   classes: Array<{ id: string; level: string; name: string }>;
 };
 
-const scopes = ["term_results"] as const;
-
 function pubBack(message: string, type: "success" | "error" = "success"): never {
   redirect(`/admin/academics/publications?toast=${encodeURIComponent(message)}&toast_type=${type}`);
 }
@@ -45,10 +41,11 @@ export default async function AdminAcademicsPublicationsPage() {
   const supabase = getSupabaseServerClient();
   if (!supabase) return null;
 
-  const [{ data: years }, { data: terms }, { data: classes }, { data: pubs }] = await Promise.all([
-    supabase.from("academic_years").select("id, name").order("name", { ascending: false }),
-    supabase.from("academic_terms").select("id, name").order("starts_on", { ascending: false }),
-    supabase.from("classes").select("id, level, name").eq("active", true).order("level").order("name"),
+  // The same class and term choices as Report cards: a class teacher sees only their own classes, and each term is
+  // shown with its school year, so a term can't be published under the wrong year.
+  const access = await getTeacherAccess(supabase);
+  const [picker, { data: pubs }] = await Promise.all([
+    loadReportPicker(supabase, access),
     supabase
       .from("result_publications")
       .select(
@@ -58,26 +55,25 @@ export default async function AdminAcademicsPublicationsPage() {
       .limit(200)
   ]);
 
-  const yearRows = (years ?? []) as YearRow[];
-  const termRows = (terms ?? []) as TermRow[];
-  const classRows = (classes ?? []) as ClassRow[];
   const publicationRows = (pubs ?? []) as unknown as PublicationRow[];
 
   async function publish(formData: FormData) {
     "use server";
 
-    const scope = String(formData.get("scope") ?? "").trim();
-    const academicYearId = String(formData.get("academic_year_id") ?? "").trim();
+    const scope = "term_results";
     const academicTermId = String(formData.get("academic_term_id") ?? "").trim();
     const classId = String(formData.get("class_id") ?? "").trim();
     const notes = String(formData.get("notes") ?? "").trim();
 
-    if (!scope || !academicYearId || !academicTermId || !classId) {
-      pubBack("Choose a scope, class, year and term", "error");
-    }
+    if (!academicTermId || !classId) pubBack("Choose a class and term", "error");
 
     const supabase = getSupabaseServerClient();
     if (!supabase) pubBack("Database is not configured", "error");
+
+    // The year always comes from the term.
+    const { data: termRow } = await supabase.from("academic_terms").select("academic_year_id").eq("id", academicTermId).maybeSingle();
+    const academicYearId = (termRow as { academic_year_id: string } | null)?.academic_year_id ?? null;
+    if (!academicYearId) pubBack("That term could not be found", "error");
 
     const {
       data: { user }
@@ -130,7 +126,7 @@ export default async function AdminAcademicsPublicationsPage() {
         learn={LEARN.reportCards}
         eyebrow="Academics"
         title="Result publications"
-        description="Publish or unpublish learner results visibility in the portal."
+        description="Publish a class's report cards for a term so parents and learners can see them on the portal."
         actions={
           <ButtonLink href="/admin/academics/results" variant="secondary">
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
@@ -142,60 +138,48 @@ export default async function AdminAcademicsPublicationsPage() {
       <form action={publish}>
         <FormSection
           title="Publish results"
-          description="Learners and parents in the chosen class will see that term's results in the portal."
+          description="Parents and learners in the chosen class will see that term's report cards on the portal, and every score and welfare rating for the class and term is locked."
           footer={
-            <SubmitButton variant="primary" pendingText="Publishing…">
-              <span className="inline-flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              <span className="text-xs text-slate-500">Check the class on Report cards first: it lists anything still missing.</span>
+              <ConfirmSubmitButton
+                confirmMessage="Publish this term's report cards for the chosen class? Parents and learners will be able to see them, and every score and welfare rating for the class and term is locked. Only an admin can unpublish."
+                className={buttonClasses({ variant: "primary" })}
+              >
                 <Send className="h-4 w-4" aria-hidden="true" />
                 Publish
-              </span>
-            </SubmitButton>
+              </ConfirmSubmitButton>
+            </div>
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Scope" htmlFor="pub-scope">
-              <select id="pub-scope" className="gf-select" name="scope" defaultValue={scopes[0]}>
-                {scopes.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </Field>
             <Field label="Class" htmlFor="pub-class" required>
               <select id="pub-class" className="gf-select" name="class_id" defaultValue="" required>
                 <option value="">Select class</option>
-                {classRows.map((c) => (
+                {picker.classes.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.level} - {c.name}
                   </option>
                 ))}
               </select>
             </Field>
-            <Field label="Academic year" htmlFor="pub-year" required>
-              <select id="pub-year" className="gf-select" name="academic_year_id" defaultValue="" required>
-                <option value="">Select year</option>
-                {yearRows.map((y) => (
-                  <option key={y.id} value={y.id}>
-                    {y.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Academic term" htmlFor="pub-term" required>
-              <select id="pub-term" className="gf-select" name="academic_term_id" defaultValue="" required>
+            <Field label="Term" htmlFor="pub-term" required>
+              <select id="pub-term" className="gf-select" name="academic_term_id" defaultValue={picker.activeTermId} required>
                 <option value="">Select term</option>
-                {termRows.map((t) => (
+                {picker.terms.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name}
+                    {t.label}
                   </option>
                 ))}
               </select>
             </Field>
-            <Field label="Notes" htmlFor="pub-notes" hint="Optional" className="sm:col-span-2">
-              <input id="pub-notes" className="gf-input" name="notes" placeholder="e.g. Term 2 results published" />
+            <Field label="Note" htmlFor="pub-notes" hint="Optional, for staff" className="sm:col-span-2">
+              <input id="pub-notes" className="gf-input" name="notes" maxLength={200} placeholder="e.g. Published after the Maths correction" />
             </Field>
           </div>
+          {access.isTeacher && !picker.classes.length ? (
+            <p className="mt-3 text-sm text-brand-gold-800">You can publish only the classes you are class teacher of, and none are assigned to you yet.</p>
+          ) : null}
         </FormSection>
       </form>
 
@@ -206,8 +190,8 @@ export default async function AdminAcademicsPublicationsPage() {
             <table className="gf-table min-w-[720px]">
               <thead>
                 <tr>
-                  <th scope="col">Scope</th>
-                  <th scope="col">Year / term</th>
+                  <th scope="col">What</th>
+                  <th scope="col">Term</th>
                   <th scope="col">Class</th>
                   <th scope="col">Status</th>
                   <th scope="col" className="text-right">
@@ -223,22 +207,17 @@ export default async function AdminAcademicsPublicationsPage() {
                   return (
                     <tr key={p.id}>
                       <td>
-                        <div className="font-semibold text-slate-900">{p.scope}</div>
+                        <div className="font-semibold text-slate-900">{p.scope === "term_results" ? "Term report cards" : p.scope}</div>
                         {p.notes ? <div className="mt-0.5 text-xs text-slate-500">{p.notes}</div> : null}
                       </td>
-                      <td>{(year?.name ?? "—") + " / " + (term?.name ?? "—")}</td>
+                      <td>{[year?.name, term?.name].filter(Boolean).join(" · ") || "—"}</td>
                       <td>{cls ? `${cls.level} - ${cls.name}` : "—"}</td>
                       <td>
                         <Badge tone="green" dot>
                           Published
                         </Badge>
                         <div className="mt-1 text-xs text-slate-500">
-                          {new Date(p.published_at).toLocaleDateString("en-GB", {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                            timeZone: "Africa/Lagos"
-                          })}
+                          {formatLagosDate(p.published_at)}
                         </div>
                       </td>
                       <td className="text-right">

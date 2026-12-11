@@ -35,6 +35,10 @@ below in step. New pages for one role: admin-portal-page.
   (`can_view_published_results`). `can_manage_results()` is unchanged on purpose: assignments, lesson notes, online
   classes and star videos still use it, so front desk and nurse keep those. Keep `resultsPrefixes`, the `roles:
   ["teacher"]` nav items and `can_edit_results()` in step.
+- **Signing designations are not roles** (20261210): Head Teacher, Junior and Senior Secondary Principal are chosen per
+  class in `result_signatories` (admins, `set_class_signatories`, logged in `result_signing_log`) on
+  `/admin/settings/results-and-certificates`. They only allow signing results (results-and-reports skill) and give no
+  other access. Keep it that way: when the school asks for "a principal role", check first whether a designation does it.
 - Learn Centre: guides `LEARN.staffAccounts` and `LEARN.roles` in `src/app/admin/learn/page.tsx`.
 
 ## The rules

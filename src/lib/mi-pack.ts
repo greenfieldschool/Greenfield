@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { formatLagosDate, toLagosDateInput } from "@/lib/lagos-dates";
 import { addDays, lagosToday, weekdaysBetween, type MiPeriod, type MiRange } from "@/lib/mi-periods";
+import { attendanceRate, distanceLabel, loadAttendanceData, onTimeRate, summarise, type PersonSummary, type StaffDay } from "@/lib/staff-attendance";
 import { videoHost } from "@/lib/star-videos";
 import { deactivateReasonLabel } from "@/lib/inventory";
 
@@ -188,7 +189,8 @@ export async function loadMiPack(
     inventoryItems,
     inventorySections,
     inventoryLog,
-    classHistoryConflicts
+    classHistoryConflicts,
+    staffAtt
   ] = await Promise.all([
     safe(() => all(() => supabase.from("students").select("id, status, level, first_name, last_name, created_at, updated_at").order("id"))),
     safe(async () => (await supabase.from("classes").select("id, level, name, active")).data as Row[] | null),
@@ -440,7 +442,9 @@ export async function loadMiPack(
         })
       : Promise.resolve(null),
     // Pupils whose records put them in two classes in one term, waiting for an admin (class history).
-    supabase.from("student_class_term_conflicts").select("id", { count: "exact", head: true }).eq("status", "open")
+    supabase.from("student_class_term_conflicts").select("id", { count: "exact", head: true }).eq("status", "open"),
+    // ---- Staff sign-in (20261127d_staff_attendance.sql); "missing" until that update is run ----
+    safe(() => loadAttendanceData(supabase, p.previous.start, p.end))
   ]);
 
   const classById = new Map<string, { level: string; name: string; active: boolean }>();
@@ -828,7 +832,7 @@ export async function loadMiPack(
 
   // ---------- Staff ----------
   // Work is credited to whoever recorded it (registers: recorded_by; work set, lesson notes, online classes:
-  // created_by; marking: marked_by). There are no staff attendance or leave records in the system yet.
+  // created_by; marking: marked_by). Staff sign-in and absences are the Staff attendance section.
   type Tally = { registers: Set<string>; set: number; marked: number; notes: number; online: number; stars: number };
   const blank = (): Tally => ({ registers: new Set<string>(), set: 0, marked: 0, notes: 0, online: 0, stars: 0 });
   const work = { cur: new Map<string, Tally>(), prev: new Map<string, Tally>() };
@@ -884,7 +888,7 @@ export async function loadMiPack(
     key: "staff",
     title: "Staff",
     description:
-      "Staff accounts and the work each teacher recorded in the system. Staff attendance and leave aren't recorded in the system yet.",
+      "Staff accounts and the work each teacher recorded in the system. Signing in and out is in Staff attendance below.",
     metrics: [
       m("Teachers who recorded work", { cur: staffList ? activeTeachers("cur") : null, prev: staffList ? activeTeachers("prev") : null }, "count", "up", "Took a register, set or marked work, published a lesson note, held an online class or posted a star video", "teachersActive"),
       m("Class registers taken", pair(attendance && [...new Map(attendance.map((r) => [`${r.class_id}|${r.date}`, r])).values()], "date"), "count", "up"),
@@ -929,6 +933,91 @@ export async function loadMiPack(
     ],
     unavailable: staffList ? undefined : "Staff accounts could not be read just now.",
     link: { href: "/admin/users", label: "Open staff & users" }
+  };
+
+  // ---------- Staff attendance (sign in and out with location) ----------
+  // Definitions (one place: lib/staff-attendance.ts): attendance = days signed in ÷ (school days expected − days away
+  // with a reason); on time = school-day sign-ins at or before the arrival time ÷ school-day sign-ins; late and left
+  // early use the times that applied that day; absences count only finished days, from the first sign-in ever.
+  const sa = staffAtt && !staffAtt.missing ? staffAtt : null;
+  const saStarted = Boolean(sa?.settings?.counting_from);
+  const saSum = {
+    cur: sa && saStarted ? summarise(sa, p.start, p.end, today) : null,
+    prev: sa && saStarted ? summarise(sa, p.previous.start, p.previous.end, today) : null
+  };
+  const saDays = (b: "cur" | "prev"): StaffDay[] =>
+    (sa?.days ?? []).filter((d) => (b === "cur" ? d.work_date >= p.start && d.work_date <= p.end : d.work_date >= p.previous.start && d.work_date <= p.previous.end));
+  const saTotal = (b: "cur" | "prev", k: keyof Pick<PersonSummary, "late" | "leftEarly" | "absentNoReason" | "locationFlags" | "noSignOut">) =>
+    saSum[b] ? saSum[b]!.reduce((t, r) => t + r[k], 0) : null;
+  const saRate = (b: "cur" | "prev") => {
+    const rows = saSum[b];
+    if (!rows) return null;
+    return attendanceRate(rows.reduce((t, r) => ({ daysIn: t.daysIn + r.daysIn, expectedDays: t.expectedDays + r.expectedDays, excused: t.excused + r.excused }), { daysIn: 0, expectedDays: 0, excused: 0 }));
+  };
+  const saPair = (k: Parameters<typeof saTotal>[1]) => ({ cur: saTotal("cur", k), prev: saTotal("prev", k) });
+  const saOnTime = { cur: saStarted ? onTimeRate(saDays("cur"), today) : null, prev: saStarted ? onTimeRate(saDays("prev"), today) : null };
+  const saRows = (saSum.cur ?? [])
+    .filter((r) => r.expectedDays || r.signIns)
+    .sort((a, b) => b.absentNoReason - a.absentNoReason || b.late - a.late || b.leftEarly - a.leftEarly || a.person.name.localeCompare(b.person.name));
+  const lateOften = saRows.filter((r) => r.late >= 3);
+  const absentStaff = saRows.filter((r) => r.absentNoReason > 0);
+  const flaggedDays = saDays("cur").filter((d) => [d.in_place, d.out_place].some((x) => x === "away" || x === "no_location"));
+  const staffAttendanceSection: MiSection = {
+    key: "staffAttendance",
+    title: "Staff attendance",
+    description:
+      "Staff sign in and out on the dashboard; the school keeps only each person's distance from the school building. Arrival and closing times come from the staff policy.",
+    metrics: [
+      m("Staff attendance", { cur: saRate("cur"), prev: saRate("prev") }, "percent", "up", "Days signed in ÷ school days expected (days away with a reason left out)", "staffAttendance"),
+      m("Staff on time", saOnTime, "percent", "up", "Signed in at or before the arrival time", "staffOnTime"),
+      m("Late arrivals", saPair("late"), "count", "down", undefined, "staffLate"),
+      m("Left before closing time", saPair("leftEarly"), "count", "down"),
+      m("Absent with no reason recorded", saPair("absentNoReason"), "count", "down", "Staff-days with no sign-in and no absence recorded", "staffAbsent"),
+      m("Sign-ins away from school or with no location", saPair("locationFlags"), "count", "down")
+    ],
+    snapshots: [
+      { id: "staffExpected", label: "Staff expected to sign in", value: sa ? sa.people.filter((x) => x.expected).length : null, format: "count" },
+      { id: "signInPlaces", label: "School buildings set for sign-in", value: sa ? sa.sites.filter((x) => x.active).length : null, format: "count", hint: "Without one, distances aren't checked" }
+    ],
+    tables: [
+      {
+        title: "Each member of staff (most absences first)",
+        columns: ["Staff", "Days in", "Attendance", "Late", "Late (minutes)", "Left early", "No sign-out", "Absent, no reason", "Away with a reason", "Away from school / no location"],
+        rows: saRows.map((r) => {
+          const rate = attendanceRate(r);
+          return [
+            r.person.name,
+            `${r.daysIn} of ${r.expectedDays - r.excused}`,
+            rate === null ? "—" : formatMi(rate, "percent"),
+            String(r.late),
+            String(r.lateMinutes),
+            String(r.leftEarly),
+            String(r.noSignOut),
+            String(r.absentNoReason),
+            String(r.excused),
+            String(r.locationFlags)
+          ];
+        }),
+        empty: "Nobody was expected to sign in during this period.",
+        wide: true
+      },
+      {
+        title: "Sign-ins to check (away from school or no location)",
+        columns: ["Day", "Staff", "What happened"],
+        rows: flaggedDays.slice(0, 30).map((d) => [
+          formatLagosDate(`${d.work_date}T12:00:00Z`),
+          d.staff_name,
+          d.in_place === "away" ? `Signed in ${distanceLabel(d.in_distance_m)} from the building` : d.out_place === "away" ? `Signed out ${distanceLabel(d.out_distance_m)} from the building` : "Location not shared"
+        ]),
+        empty: "Every sign-in was at school."
+      }
+    ],
+    unavailable: !staffAtt || staffAtt.missing
+      ? "Staff sign-in needs a database update (20261127d_staff_attendance.sql)."
+      : !saStarted
+        ? "Nobody has signed in yet. Figures start from the first day staff sign in on the dashboard."
+        : undefined,
+    link: { href: "/admin/staff-attendance/summary", label: "Open staff attendance" }
   };
 
   // ---------- Heads' actions ----------
@@ -1194,6 +1283,19 @@ export async function loadMiPack(
   if (avgDecide.cur !== null && avgDecide.cur > 72)
     notes.push({ tone: "warning", text: `Result correction requests took ${Math.round(avgDecide.cur / 24)} days on average to decide.` });
   if (unassigned.length) notes.push({ tone: "info", text: `${unassigned.length} teacher${unassigned.length === 1 ? " has" : "s have"} no class or subject assigned.` });
+  if (sa && !sa.sites.some((x) => x.active))
+    notes.push({ tone: "info", text: "The school building isn't set for staff sign-in, so nobody's distance from school is checked (Staff attendance → School building & times)." });
+  if (saOnTime.cur !== null && saOnTime.cur < 90) notes.push({ tone: "warning", text: `Only ${formatMi(saOnTime.cur, "percent")} of staff sign-ins were on time.` });
+  if (lateOften.length) {
+    const names = lateOften.slice(0, 3).map((r) => `${r.person.name} (${r.late})`).join(", ");
+    notes.push({ tone: "warning", text: `Late 3 times or more: ${names}${lateOften.length > 3 ? ` and ${lateOften.length - 3} more` : ""}.` });
+  }
+  if (absentStaff.length) {
+    const days = absentStaff.reduce((t, r) => t + r.absentNoReason, 0);
+    const names = absentStaff.slice(0, 3).map((r) => r.person.name).join(", ");
+    notes.push({ tone: "warning", text: `${days} staff-day${days === 1 ? "" : "s"} absent with no reason recorded: ${names}${absentStaff.length > 3 ? ` and ${absentStaff.length - 3} more` : ""}. Record the reason, or follow it up.` });
+  }
+  if (flaggedDays.length) notes.push({ tone: "info", text: `${flaggedDays.length} staff sign-in${flaggedDays.length === 1 ? " was" : "s were"} away from school or without a location.` });
   if (p.view === "month" && invLostOrStolen)
     notes.push({ tone: "warning", text: `${invLostOrStolen} inventory item${invLostOrStolen === 1 ? " was" : "s were"} deactivated as lost or stolen this month.` });
   if (p.view === "month" && invTotals && invTotals.replace > 0)
@@ -1209,7 +1311,9 @@ export async function loadMiPack(
       { ...pupils.metrics[0], label: "Admission enquiries" },
       { ...welfare.metrics[0], label: "Incidents" },
       { ...teaching.metrics[1], label: "Work handed in" },
-      { ...starSection.metrics[1], label: "Star videos posted (of expected)" }
+      { ...starSection.metrics[1], label: "Star videos posted (of expected)" },
+      staffAttendanceSection.metrics[0],
+      staffAttendanceSection.metrics[1]
     ],
     notes,
     sections: [
@@ -1220,6 +1324,7 @@ export async function loadMiPack(
       teaching,
       starSection,
       staffSection,
+      staffAttendanceSection,
       headsSection,
       communication,
       // End-of-month pack only.

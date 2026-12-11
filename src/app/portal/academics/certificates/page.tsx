@@ -4,7 +4,7 @@ import { awardsFor } from "@/lib/certificates";
 import { toLagosDateInput } from "@/lib/lagos-dates";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { loadSignatureStatus, NO_SIGNATURES } from "@/lib/signatures";
+import { loadResultSignatures, NO_SIGNATURES } from "@/lib/signatures";
 import Certificate from "@/components/certificate";
 import PrintButton from "@/components/print-button";
 import { Card } from "@/components/ui/card";
@@ -44,9 +44,9 @@ export default async function PortalCertificatesPage({
   const released = hold.status === "clear";
   // Positions need the whole class (service key); without it, only welfare awards are certain.
   const awards = released ? awardsFor(report, mine).filter((a) => data.canRank || a.kind === "welfare") : [];
-  // Parents can't read staff signatures directly; the school's service key reads them for the printed certificate.
+  // Families can't read signatures themselves; the school's service key reads the ones given for this class and term.
   const service = getSupabaseServiceClient();
-  const signatures = awards.length && service ? await loadSignatureStatus(service as SupabaseClient, report.cls.id) : NO_SIGNATURES;
+  const signatures = awards.length && service ? await loadResultSignatures(service as SupabaseClient, report) : NO_SIGNATURES;
   const reportHref = `/portal/academics?${termParams(latest, role === "parent" ? student.id : null).toString()}`;
 
   return (
@@ -79,7 +79,7 @@ export default async function PortalCertificatesPage({
           <EmptyState
             icon={AwardIcon}
             title="No certificates this term"
-            description="Certificates go to the top three in class, the best in each subject, and Gold, Silver or Bronze for welfare."
+            description="Certificates go to the overall best in class, the best in each subject, and Gold, Silver or Bronze for welfare, as the school chooses for each section."
           />
         </Card>
       )}

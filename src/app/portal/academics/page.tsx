@@ -1,6 +1,9 @@
 import { Award as AwardIcon, BookOpen } from "lucide-react";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { awardsFor } from "@/lib/certificates";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { loadResultSignatures, NO_SIGNATURES } from "@/lib/signatures";
 import ReportCard from "@/components/report-card";
 import PrintButton from "@/components/print-button";
 import { Card } from "@/components/ui/card";
@@ -40,6 +43,10 @@ export default async function PortalAcademicsPage({
   const released = hold.status === "clear";
   const awards = released ? awardsFor(report, mine).filter((a) => data.canRank || a.kind === "welfare") : [];
   const certParams = termParams(latest, role === "parent" ? student.id : null);
+  // Families can't read signatures themselves; the school's service key reads the ones given for this class and
+  // term, after loadPortalReport has checked the family may see this report.
+  const service = released ? getSupabaseServiceClient() : null;
+  const signatures = service ? await loadResultSignatures(service as SupabaseClient, report) : NO_SIGNATURES;
 
   return (
     <div className="space-y-6">
@@ -79,7 +86,8 @@ export default async function PortalAcademicsPage({
               </div>
             </Card>
           ) : null}
-          <ReportCard report={report} student={mine} showPositions={data.canRank} />
+          {/* Positions follow the section's setting, and need the whole class (canRank) to be right. */}
+          <ReportCard report={report} student={mine} showPositions={data.canRank ? undefined : false} signatures={signatures} />
         </>
       )}
     </div>

@@ -3,11 +3,16 @@ import { Crest, schoolName } from "@/components/ui/logo";
 import { school } from "@/lib/school";
 import { ordinal, type ClassReport, type StudentReport } from "@/lib/term-report";
 import { gradeRemark } from "@/lib/results";
+import { displayOf } from "@/lib/result-display";
+import { NO_SIGNATURES, type ResultSignatures, type Signature } from "@/lib/signatures";
 import { cn } from "@/lib/cn";
+import { toLagosDateInput } from "@/lib/lagos-dates";
 
 // The printable termly report card: student details, the term result (final score, grade, position and the sum
 // behind it) up front, then every subject with its CA / exam breakdown, welfare criteria, comments and the keys.
 // Used by the admin report cards page, the printed batch and the parent portal, so all three always match.
+// Positions show only where the section's settings say so (report.display, lib/result-display.ts), unless a staff
+// page passes showPositions. Signatures given on Sign results print on the comment boxes (lib/signatures.ts).
 
 const fmt = (v: number | null | undefined, digits = 1) =>
   v === null || v === undefined ? "—" : String(Math.round(v * 10 ** digits) / 10 ** digits);
@@ -47,17 +52,41 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
+function SignatureLine({ sig }: { sig: Signature | null }) {
+  return (
+    <div className="mt-2 flex items-end justify-between gap-4 text-[11px] text-slate-500">
+      <div className="flex-1">
+        {sig ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={sig.image} alt={`Signed by ${sig.name}`} className="h-10 max-w-[70%] object-contain object-left" />
+        ) : null}
+        <div className="border-t border-dotted border-slate-400 pt-0.5">{sig ? <span className="font-semibold text-slate-700">{sig.name}</span> : "Signature"}</div>
+      </div>
+      <div className="w-28">
+        <div className="tabular-nums text-slate-700">{sig ? formatDate(toLagosDateInput(sig.signedAt)) : ""}</div>
+        <div className="border-t border-dotted border-slate-400 pt-0.5">Date</div>
+      </div>
+    </div>
+  );
+}
+
 export default function ReportCard({
   report,
   student,
-  showPositions = true,
+  showPositions: showPositionsProp,
+  signatures = NO_SIGNATURES,
   className
 }: {
   report: ClassReport;
   student: StudentReport;
+  /** Leave out to follow the section's setting; staff print pages may override it. */
   showPositions?: boolean;
+  signatures?: ResultSignatures;
   className?: string;
 }) {
+  const display = displayOf(report);
+  const showPositions = showPositionsProp ?? display.showPositions;
+  const headTitle = signatures.headTitle || display.signatoryTitle;
   const s = student.student;
   const fullName = [s.last_name, s.first_name, s.middle_name].filter(Boolean).join(" ");
   const classSize = report.students.length > 1 ? report.students.length : null;
@@ -322,16 +351,13 @@ export default function ReportCard({
       {/* Comments */}
       <section className="mt-4 grid gap-3 sm:grid-cols-2">
         {[
-          { label: "Class teacher's comment", value: student.comments.classTeacher },
-          { label: "Head teacher's comment", value: student.comments.head }
+          { label: "Class Teacher's comment", value: student.comments.classTeacher, sig: signatures.classTeacher },
+          { label: `${headTitle}'s comment`, value: student.comments.head, sig: signatures.head }
         ].map((c) => (
           <div key={c.label} className="rounded-xl border border-slate-200 px-3 py-2">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{c.label}</div>
             <p className="mt-1 min-h-[2.5rem] text-sm text-slate-800">{c.value?.trim() || "—"}</p>
-            <div className="mt-3 flex items-end justify-between gap-4 text-[11px] text-slate-500">
-              <span className="flex-1 border-t border-dotted border-slate-400 pt-0.5">Signature</span>
-              <span className="w-24 border-t border-dotted border-slate-400 pt-0.5">Date</span>
-            </div>
+            <SignatureLine sig={c.sig} />
           </div>
         ))}
       </section>

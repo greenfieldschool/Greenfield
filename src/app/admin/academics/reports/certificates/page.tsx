@@ -3,9 +3,10 @@ import { Award as AwardIcon } from "lucide-react";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getTeacherAccess } from "@/lib/teacher-access";
 import { buildClassReport } from "@/lib/term-report";
-import { AWARD_KINDS, awardsFor, type AwardKind, type AwardTier } from "@/lib/certificates";
+import { awardKindsFor, awardsFor, type AwardKind, type AwardTier } from "@/lib/certificates";
+import { displayOf, sectionLabel } from "@/lib/result-display";
 import { toLagosDateInput } from "@/lib/lagos-dates";
-import { loadSignatureStatus } from "@/lib/signatures";
+import { loadSigningStatus, type Signature } from "@/lib/signatures";
 import Certificate from "@/components/certificate";
 import PrintButton from "@/components/print-button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -14,7 +15,7 @@ import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LinkTabs } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
-import { canManageClassReports, reportsUrl } from "../_shared";
+import { reportClientFor, reportsUrl } from "../_shared";
 import { LEARN } from "@/lib/learn-guides";
 
 const PATH = "/admin/academics/reports/certificates";
@@ -44,18 +45,39 @@ export default async function CertificatesPage({
   const termId = str(sp.term_id);
   const studentId = str(sp.student_id);
   const kindParam = str(sp.kind);
-  const kind = AWARD_KINDS.some((k) => k.key === kindParam) ? (kindParam as AwardKind) : null;
 
   const access = await getTeacherAccess(supabase);
   if (!classId || !termId) return <Alert tone="warning">Choose a class and term on the Report cards page first.</Alert>;
-  if (!canManageClassReports(access, classId)) {
-    return <Alert tone="danger">Only the class teacher of this class or an admin can print its certificates.</Alert>;
+  // Class teachers and admins, or (view only) the class's subject teachers and Head Teacher / Principal.
+  const route = await reportClientFor(supabase, access, classId);
+  if (!route.client) {
+    return (
+      <Alert tone="danger">
+        {"reason" in route && route.reason === "no-service"
+          ? "These certificates can't be shown right now (the school's server key isn't set). Please tell an admin."
+          : "You can open the certificates of classes you are class teacher of, teach a subject in, or sign for. This isn't one of them."}
+      </Alert>
+    );
   }
 
-  const report = await buildClassReport(supabase, classId, termId);
+  const report = await buildClassReport(route.client, classId, termId);
   if (!report) return <Alert tone="danger">That class or term could not be found.</Alert>;
 
-  const sigs = await loadSignatureStatus(supabase, classId);
+  const display = displayOf(report);
+  const kinds = awardKindsFor(report);
+  const kind = kinds.some((k) => k.key === kindParam) ? (kindParam as AwardKind) : null;
+  const status = await loadSigningStatus(route.client, report);
+  const sigs = {
+    classTeacher: status.printSignatures ? status.classTeacher.signed : null,
+    head: status.printSignatures ? status.head.signed : null,
+    headTitle: status.headTitle
+  };
+  const places = display.topPlaces === 1 ? "the overall best in class" : display.topPlaces === 2 ? "the overall best and second best in class" : "the overall best, second and third best in class";
+  const given = [
+    display.awardTopPlaces ? `${places} on the final score` : null,
+    display.awardBestInSubject ? "the best score in each subject" : null,
+    display.awardWelfare ? "Gold, Silver or Bronze for welfare" : null
+  ].filter(Boolean) as string[];
   const all = report.students.map((r) => ({ r, awards: awardsFor(report, r) }));
   const pupils = studentId ? all.filter((x) => x.r.student.id === studentId) : all;
   const count = (k: AwardKind | null) => pupils.reduce((n, x) => n + x.awards.filter((a) => !k || a.kind === k).length, 0);
@@ -76,7 +98,11 @@ export default async function CertificatesPage({
           back={{ href: reportsUrl("/admin/academics/reports", { class_id: classId, term_id: termId }), label: "Report cards" }}
           eyebrow={`${report.cls.name} · ${[report.year?.name, report.term.name].filter(Boolean).join(" · ")}`}
           title={one ? `Certificates for ${one.first_name} ${one.last_name}` : "Certificates"}
-          description="Awarded automatically from the report cards: 1st, 2nd and 3rd in class on the final score, the best score in each subject, and Gold, Silver or Bronze for welfare. Each prints on its own A4 landscape page."
+          description={
+            given.length
+              ? `Awarded automatically from the report cards (${sectionLabel(display.section)}): ${given.join(", ")}. Each prints on its own A4 landscape page.`
+              : `${sectionLabel(display.section)} gives no certificates at the moment. An admin can change this in Settings.`
+          }
           actions={total ? <PrintButton label={total > 1 ? `Print ${total} certificates` : "Print certificate"} /> : null}
         />
 
@@ -88,54 +114,13 @@ export default async function CertificatesPage({
           </Alert>
         ) : null}
 
-        {sigs.ready ? (
-          <Card>
-            <CardHeader
-              title="Signatures"
-              description="Saved signatures are printed on the lines. A line without one is left blank to sign by hand."
-            />
-            <ul className="grid gap-2 px-5 py-4 sm:grid-cols-2">
-              <li className="flex items-start gap-2 text-sm">
-                <span className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", sigs.classTeacher ? "bg-brand-green-500" : "bg-brand-gold-500")} aria-hidden="true" />
-                <span>
-                  <span className="font-semibold text-slate-900">Class teacher: </span>
-                  {sigs.classTeacher
-                    ? `${sigs.classTeacher.name}, signature saved`
-                    : sigs.classTeachers.length
-                      ? `${sigs.classTeachers.map((t) => t.name).join(", ")} ${sigs.classTeachers.length === 1 ? "hasn't" : "haven't"} saved a signature yet. `
-                      : "No class teacher assigned. "}
-                  {!sigs.classTeacher ? (
-                    <a href="/admin/profile#signature" className="font-semibold text-brand-green-700 hover:underline">
-                      Add yours on My profile
-                    </a>
-                  ) : null}
-                </span>
-              </li>
-              <li className="flex items-start gap-2 text-sm">
-                <span className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", sigs.head ? "bg-brand-green-500" : "bg-brand-gold-500")} aria-hidden="true" />
-                <span>
-                  <span className="font-semibold text-slate-900">{sigs.headTitle}: </span>
-                  {sigs.head
-                    ? `${sigs.head.name}, signature saved`
-                    : sigs.headTeacher
-                      ? `${sigs.headTeacher.name} hasn't saved a signature yet.`
-                      : "Not chosen yet. "}
-                  {!sigs.headTeacher ? (
-                    <a href="/admin/settings#certificates" className="font-semibold text-brand-green-700 hover:underline">
-                      Choose in Settings (admins)
-                    </a>
-                  ) : null}
-                </span>
-              </li>
-            </ul>
-          </Card>
-        ) : null}
+        {status.ready ? <SigningCard status={status} classId={classId} termId={termId} /> : null}
 
         <LinkTabs
           active={kind ?? "all"}
           tabs={[
             { key: "all", label: "All", href: reportsUrl(PATH, base), count: count(null) },
-            ...AWARD_KINDS.map((k) => ({ key: k.key, label: k.label, href: reportsUrl(PATH, { ...base, kind: k.key }), count: count(k.key) }))
+            ...kinds.map((k) => ({ key: k.key, label: k.label, href: reportsUrl(PATH, { ...base, kind: k.key }), count: count(k.key) }))
           ]}
         />
 
@@ -174,8 +159,8 @@ export default async function CertificatesPage({
               title="No certificates to print"
               description={
                 kind === "welfare" || !kind
-                  ? "Certificates come from the report cards. Class positions and best-in-subject need scores for at least two learners; welfare awards need a welfare score of at least the Bronze mark."
-                  : "Certificates come from the report cards. Class positions and best-in-subject need scores for at least two learners."
+                  ? "Certificates come from the report cards. Overall best and best-in-subject need scores for at least two learners; welfare awards need a welfare score of at least the Bronze mark."
+                  : "Certificates come from the report cards. Overall best and best-in-subject need scores for at least two learners."
               }
               action={
                 <Link href={reportsUrl("/admin/academics/reports", { class_id: classId, term_id: termId })} className="gf-link text-sm font-semibold">
@@ -197,5 +182,41 @@ export default async function CertificatesPage({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function SignLine({ label, sig, who, none }: { label: string; sig: Signature | null; who: string; none: string }) {
+  return (
+    <li className="flex items-start gap-2 text-sm">
+      <span className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", sig ? "bg-brand-green-500" : "bg-brand-gold-500")} aria-hidden="true" />
+      <span>
+        <span className="font-semibold text-slate-900">{label}: </span>
+        {sig ? `signed by ${sig.name}` : who ? `${who}, not signed yet` : none}
+      </span>
+    </li>
+  );
+}
+
+function SigningCard({ status, classId, termId }: { status: Awaited<ReturnType<typeof loadSigningStatus>>; classId: string; termId: string }) {
+  return (
+    <Card>
+      <CardHeader
+        title="Signatures"
+        description={
+          status.printSignatures
+            ? "Signatures given on Sign results print on these certificates and the report cards. A line nobody has signed stays blank to sign by hand."
+            : "This section prints blank lines to sign by hand (Settings → Results and certificates)."
+        }
+        action={
+          <Link href={`/admin/academics/signing?term_id=${termId}#class-${classId}`} className="gf-link text-sm font-semibold">
+            Sign results
+          </Link>
+        }
+      />
+      <ul className="grid gap-2 px-5 py-4 sm:grid-cols-2">
+        <SignLine label="Class Teacher" sig={status.classTeacher.signed} who={status.classTeacher.names.join(", ")} none="no class teacher assigned" />
+        <SignLine label={status.headTitle} sig={status.head.signed} who={status.head.name ?? ""} none="nobody chosen yet (an admin chooses in Settings)" />
+      </ul>
+    </Card>
   );
 }

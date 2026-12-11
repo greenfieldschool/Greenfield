@@ -3,6 +3,7 @@ import { fetchAllRows } from "@/lib/fetch-all";
 import { classPupilsInTerm } from "@/lib/class-history";
 import { gradeFor, round2, subjectPercent, type ComponentGroup, type GradeBand } from "@/lib/results";
 import { toLagosDateInput } from "@/lib/lagos-dates";
+import { loadResultDisplay, type ResultDisplay } from "@/lib/result-display";
 import {
   emptyWelfareRecords,
   lagosDay,
@@ -109,6 +110,11 @@ export type ClassReport = {
   welfareAwards: { gold: number; silver: number; bronze: number } | null;
   students: StudentReport[];
   publication: { id: string; published_at: string } | null;
+  /**
+   * The section's settings for report cards and certificates (positions, certificates, title, signatures), kept in
+   * the published copy so it shows what was published. Read it with displayOf(report): older copies have none.
+   */
+  display?: ResultDisplay;
   completeness: {
     subjectsComplete: number;
     subjectsSubmitted: number;
@@ -173,7 +179,7 @@ function stats(values: number[]) {
 }
 
 /** Records belong to the term when they carry its id, or (if they were saved without one) fall inside its dates. */
-function termFilter(termId: string, term: TermRow, dateColumn: string) {
+export function termFilter(termId: string, term: { starts_on: string | null; ends_on: string | null }, dateColumn: string) {
   if (term.starts_on && term.ends_on) {
     return `academic_term_id.eq.${termId},and(academic_term_id.is.null,${dateColumn}.gte.${term.starts_on},${dateColumn}.lte.${term.ends_on}T23:59:59)`;
   }
@@ -202,7 +208,8 @@ export async function buildClassReport(
     { data: gradesData },
     { data: criteriaData },
     { data: rulesData },
-    { data: pubData }
+    { data: pubData },
+    display
   ] = await Promise.all([
     supabase.from("academic_years").select("id, name").eq("id", term.academic_year_id).maybeSingle(),
     term.starts_on
@@ -242,7 +249,8 @@ export async function buildClassReport(
       .eq("scope", "term_results")
       .eq("class_id", classId)
       .eq("academic_term_id", termId)
-      .maybeSingle()
+      .maybeSingle(),
+    loadResultDisplay(supabase, cls)
   ]);
 
   type StudentRow = StudentReport["student"] & { passport_photo_url: string | null; profile_photo_url: string | null };
@@ -563,6 +571,7 @@ export async function buildClassReport(
     welfareAwards: rules ? { gold: Number(rules.gold_min), silver: Number(rules.silver_min), bronze: Number(rules.bronze_min) } : null,
     students: onlyStudent ? reports.filter((r) => r.student.id === onlyStudent) : reports,
     publication: (pubData as { id: string; published_at: string } | null) ?? null,
+    display,
     completeness
   };
 }

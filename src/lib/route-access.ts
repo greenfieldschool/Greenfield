@@ -28,7 +28,8 @@ export const adminOnlyPrefixes = [
   "/admin/accounts",
   "/admin/students/class-history",
   "/admin/inventory",
-  "/admin/spending/settings"
+  "/admin/spending/settings",
+  "/admin/staff-attendance"
 ];
 
 // Results: admins and teachers only (front desk and nurse have no access to result sheets).
@@ -37,6 +38,8 @@ export const adminOnlyPrefixes = [
 export const resultsPrefixes = [
   "/admin/academics/results",
   "/admin/academics/reports",
+  // Signing a term's results (20261210): class teachers and their Head Teacher / Principal; the database decides lines.
+  "/admin/academics/signing",
   "/admin/academics/corrections",
   "/admin/academics/audit",
   "/admin/academics/config",

@@ -31,16 +31,17 @@ export default async function AdminProfilePage() {
 
   const role = (profileData?.role ?? null) as string | null;
 
-  // Your saved signature, and whether you are the head teacher on certificates (20261103).
-  const [{ data: sigData, error: sigError }, { data: settingsData }] = userId
+  // Your saved signature (20261103), and the classes you sign as Head Teacher / Principal (20261210).
+  const [{ data: sigData, error: sigError }, { data: headData }] = userId
     ? await Promise.all([
         supabase.from("staff_signatures").select("signature, signed_name, updated_at").eq("user_id", userId).maybeSingle(),
-        supabase.from("school_settings").select("head_teacher_id, head_teacher_title").eq("id", true).maybeSingle()
+        supabase.from("result_signatories").select("class_id, classes(name)").eq("user_id", userId)
       ])
     : [{ data: null, error: null }, { data: null }];
   const signature = sigData as { signature: string; signed_name: string; updated_at: string } | null;
-  const settings = settingsData as { head_teacher_id: string | null; head_teacher_title: string | null } | null;
-  const isHead = Boolean(userId && settings?.head_teacher_id === userId);
+  const headClasses = ((headData ?? []) as unknown as Array<{ classes: { name: string } | Array<{ name: string }> | null }>)
+    .map((r) => (Array.isArray(r.classes) ? r.classes[0]?.name : r.classes?.name))
+    .filter(Boolean) as string[];
   const profilePhotoUrl = (profileData?.profile_photo_url ?? null) as string | null;
   const roleLabel =
     role === "super_admin" || role === "admin"
@@ -106,11 +107,15 @@ export default async function AdminProfilePage() {
             <FormSection
               title="Your signature"
               description={
-                isHead
-                  ? `Printed on every certificate as the ${settings?.head_teacher_title?.trim() || "Head teacher"}.`
-                  : role === "teacher"
-                    ? "Printed on the certificates of the classes you are class teacher of. Without one, certificates show a blank line to sign by hand."
-                    : "Printed on certificates you sign. Without one, certificates show a blank line to sign by hand."
+                <>
+                  Save it once and it is reused every time you sign. When you sign a class on{" "}
+                  <a href="/admin/academics/signing" className="gf-link">
+                    Sign results
+                  </a>
+                  , a copy goes on that term&apos;s report cards and certificates for the class. Changing or removing it here
+                  never changes results you have already signed.
+                  {headClasses.length ? ` You sign as Head Teacher or Principal for ${headClasses.sort().join(", ")}.` : ""}
+                </>
               }
             >
               {sigError ? (
@@ -128,7 +133,7 @@ export default async function AdminProfilePage() {
                       </div>
                       <form action={removeSignature}>
                         <ConfirmSubmitButton
-                          confirmMessage="Remove your signature? Certificates will show a blank line for you to sign by hand."
+                          confirmMessage="Remove your saved signature? Results you have already signed keep their signature; you won't be able to sign new ones until you save one again."
                           className="text-sm font-semibold text-red-700 hover:underline"
                         >
                           Remove signature

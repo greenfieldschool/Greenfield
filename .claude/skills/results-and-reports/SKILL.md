@@ -53,17 +53,61 @@ description: Use for anything about academic results, result sheet columns, welf
   remark, position, and the sum "(academic + welfare) ÷ 2" with the academic grade and welfare award), then subjects,
   welfare (weekly scores, missed weeks shown as "–"), comments, and keys (final score rule, grading key, welfare
   award marks from `ClassReport.welfareAwards`). If either half is missing it says "Not ready yet" and why.
-- **Certificates** (`src/lib/certificates.ts` `awardsFor`, `src/components/certificate.tsx`): 1st–3rd in class on the
-  final score, best in each subject, welfare Gold/Silver/Bronze. Positions/subjects need ≥ 2 pupils with a score; ties
-  say "joint". Admin page `/admin/academics/reports/certificates` (tabs by kind, who-gets-what list, print); portal
-  `/portal/academics/certificates`. A4 landscape via `@page certificate` + `.gf-certificate` in `globals.css`; sizes
-  are `cqw` so the design scales from phone to paper.
-- **Signatures** (20261103, `src/lib/signatures.ts`): `staff_signatures` (one PNG data URL + printed name per staff
-  member; RLS: staff read, only the owner writes) drawn on `/admin/profile#signature` with
-  `src/components/signature-pad.tsx` (draw or upload; paper made transparent; cropped to the ink). `school_settings`
-  (single row) holds `head_teacher_id` + `head_teacher_title`, set by admins on `/admin/settings`.
-  `loadSignatureStatus(client, classId)`: first class teacher (`teacher_class_assignments`) with a signature + the
-  head teacher. Portal reads it with the service key. No signature = blank line to sign by hand.
+- **Section settings** (20261210, `src/lib/result-display.ts`): `classes.section` (nursery_primary / junior_secondary /
+  senior_secondary; set by trigger from level + name, admins move secondary classes with `set_class_section`) and
+  `result_section_settings` (one row per section: `show_positions`, `award_top_places` + `top_places` 1–3,
+  `award_best_in_subject`, `award_welfare`, `signatory_title`, `print_signatures`), changed only by
+  `set_result_section_settings` (admin, logged in `result_signing_log`). Admin page `/admin/settings/results-and-certificates`.
+  `buildClassReport` puts the class's settings in `report.display`, so a published copy keeps what it was published
+  with; **always read them with `displayOf(report)`** (old copies have none → the school's defaults: positions off,
+  2 top places, all certificates, signatures printed). A reader who can't see the settings gets the defaults, which
+  never show more than the school asked.
+- **Positions** are still worked out (staff lists, certificates) but `ReportCard` shows them only when
+  `displayOf(report).showPositions` (overall and per subject). Staff print pages take `?positions=1|0` to override for
+  one printout. Portal: `showPositions={canRank ? undefined : false}`.
+- **Certificates** (`src/lib/certificates.ts` `awardsFor`, `awardKindsFor`, `src/components/certificate.tsx`): per the
+  section's settings: top places named by `placeTitle()` ("Overall Best in Class", "Second Overall Best in Class",
+  "Third …"; ties "Joint …", and a tie skips the next place), best in each subject, welfare Gold/Silver/Bronze.
+  Places/subjects need ≥ 2 pupils with a score. Admin page `/admin/academics/reports/certificates` (tabs only for the
+  kinds the section gives, who-gets-what list, print); portal `/portal/academics/certificates`. A4 landscape via
+  `@page certificate` + `.gf-certificate` in `globals.css`; sizes are `cqw` so the design scales from phone to paper.
+- **Signatures** (20261103 + 20261210, `src/lib/signatures.ts`): staff save one signature on `/admin/profile#signature`
+  (`staff_signatures`, **readable only by its owner** since 20261210; admins see who has one via
+  `staff_signature_holders()`). Signing is per class + term on `/admin/academics/signing` through
+  `sign_class_results(term, classes[], line)`: line `class_teacher` (active `teacher_class_assignments`) or `head`
+  (the class's `result_signatories` row, chosen by admins per class; only admin/teacher accounts). Results must be
+  final (`results_are_final`: published, or every subject on the report card has a `result_sheet_locks` row). The
+  sign-off (`result_signoffs`) keeps its own copy of the picture, name and title, so a profile change never alters
+  signed results. A trigger on `result_audit_log` ends every current sign-off of the class + term when a score,
+  column or welfare rating changes, a sheet is unlocked or a correction is approved; the page then shows "Ready to
+  sign" again. Take back: `withdraw_result_signoff` (the signer or an admin, with a reason). Report cards print
+  them under the comment boxes, certificates on their lines, via `loadResultSignatures(client, report)` (staff
+  client, or the service key on portal pages after the portal's checks). `loadSigningStatus` feeds the
+  Certificates page card. `school_settings.head_teacher_id` is no longer used. Test:
+  `node result-signing-pglite-test.mjs <schema.sql> <migration>` (this folder, with `pglite-full-schema.mjs` and
+  `pglite-split.mjs` from the supabase-migration skill beside it).
+- **Who may view report cards** (20261211_report_card_viewers.sql, school decision 11 Dec 2026): admins and the class
+  teacher prepare and publish; teachers who teach a subject in the class and the class's Head Teacher/Principal may
+  **view and print** its report cards, certificates and Published results, nothing more. The database decides:
+  `report_viewer_class_ids()` / `can_view_class_reports(class)`; `published_results` and `result_signoffs` policies use
+  the same list. In the app, `reportClientFor()` in `reports/_shared.tsx` returns the person's own client for managers,
+  or (after the database check) the service key for viewers, because a subject teacher's RLS only reaches their own
+  subjects. Every write (publish, comments, welfare) still checks `canManageClassReports`; never pass the viewer's
+  service client to a write. Viewers get `ViewOnlyReports` on the Report cards page and "(view only)" in the picker.
+  Test: `node report-viewers-pglite-test.mjs <schema.sql> <20261210 migration> <20261211 migration>`.
+- **Comments** (`reports/comments`, 20261212): beside each learner `TermRecord` shows the term from
+  `loadCommentEvidence()` (`src/lib/comment-evidence.ts`: weekly welfare and trend, best/weakest subject, exam vs CA,
+  attendance, discipline cases, assignment feedback read with the teacher's own access). `src/lib/comment-checks.ts`
+  is pure (runs in the browser): `suggestFromFacts()` drafts a comment from that record, `commentWarnings()` flags
+  wording that doesn't match it (warm words + score < 50, harsh words + score ≥ 70, conduct praise + discipline or
+  welfare < 60, another learner's name, same text for 3+ learners). Warnings never block saving or signing.
+  Every comment change is logged to `result_audit_log` (comment_added/changed/removed with old and new text, by
+  trigger `report_card_comments_log`; read by admins and the class teacher, not subject teachers). The lapse trigger
+  ends both signatures on a class teacher comment change and only the head's on a head comment change.
+  `report_card_comments_guard` (older) keeps the head comment admin only. Sign results shows missing comments via
+  `result_comment_counts(term, classes)`. Test: `comment-log-pglite-test.mjs <schema> <20261210> <20261211> <20261212>`.
+- **Not decided / not built:** an optional weekly note from the class teacher with each welfare score (new personal
+  data: the school must decide who reads it). Checks on comments that may not match aren't shown on Sign results.
 - **Fee hold** (`src/lib/fee-hold.ts`): the portal report card and certificates stay hidden while the pupil has
   unpaid invoices (any status but void; app invoices stay `draft`) for that term or earlier (read from `finance_invoice_balances` with the service key, so the
   other parent's invoices count). Parents get the amount and "Pay fees"; pupils are told to ask a parent. If fees

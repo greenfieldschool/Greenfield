@@ -67,7 +67,7 @@ picker, comparisons, the automatic notes, printing. A figure that reads a new ta
   `assignments.created_by`, `assignment_submissions.marked_by`, `lesson_notes.created_by` (published),
   `online_classes.created_by` (held). "Assigned" = an active `teacher_class_assignments` or
   `teacher_subject_assignments` row. The "recorded no work" note waits until 3 school days have passed, so Monday
-  doesn't name every teacher. There are no staff attendance, leave or HR tables: say so rather than inventing figures.
+  doesn't name every teacher. Staff sign-in and absences are their own section (below); there are still no leave balances or HR tables.
 - Heads' actions (section `heads`): heads = `admin` + `super_admin` profiles (there is no separate head role). Every
   figure is a count of records whose "who" column is a head, in the period: incidents/discipline `reported_by`,
   `exam_attempts.unlocked_by`, `star_videos.created_by`, `report_card_comments.updated_by` (with a head comment),
@@ -93,6 +93,7 @@ picker, comparisons, the automatic notes, printing. A figure that reads a new ta
   (all subjects). Snapshot ids `invDamaged`, `invReplace`; metric id `invNewlyDamaged`. History column `invReplace`
   is `monthOnly` in `history-view.tsx`. Notes: lost/stolen deactivations, pieces due for replacement. Details of the
   inventory itself: inventory skill.
+- Staff attendance (section `staffAttendance`, after Staff; both rates in the headline, which is now 8 tiles, 4 across from `lg`): read with `loadAttendanceData(supabase, p.previous.start, p.end)` and counted only by `summarise` / `onTimeRate` in `src/lib/staff-attendance.ts`, so the pack, the dashboard and the Summary page agree. Metric ids `staffAttendance`, `staffOnTime` (history columns), `staffLate`, `staffAbsent`; snapshots `staffExpected`, `signInPlaces`. `unavailable` until the migration is run or until anyone has signed in. Notes: no building set, on time under 90%, late 3+ times (names), absences with no reason (names), sign-ins away or without location. Details: staff-attendance skill.
 - Star of the week videos (section `stars`, headline tile, history `starVideosRate`, staff "Star videos" column) are
   documented in the star-videos skill. Expected = active classes' major subjects × Mondays in the period.
 - RLS: the page is admin-only and admins can read these tables. Two totals admins can't read through RLS

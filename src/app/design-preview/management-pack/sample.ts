@@ -127,7 +127,62 @@ export function sampleTables(today: string): Record<string, Row[]> {
     teacher_class_assignments_recent: [{ teacher_id: "t18", class_id: "c3", assigned_by: "x2", created_at: ts(days[days.length - 3]), active: false }]
   };
 
+  // Staff sign-ins (20261127d): from 6 weeks ago. Teachers close 3:30 (Fri 1:30), others 5:00 (Fri 3:00).
+  // t3 is often late, t9 leaves early on Fridays, t16 misses days, x4 once signed in away from school.
+  const signFrom = addDays(today, -42);
+  const holiday = weekdays.filter((d) => d >= signFrom)[7];
+  const staffDays: Row[] = [];
+  const at = (date: string, minutes: number) => new Date(Date.parse(`${date}T00:00:00Z`) + (minutes - 60) * 60000).toISOString();
+  for (const d of weekdays.filter((x) => x >= signFrom && x !== holiday)) {
+    const fri = new Date(`${d}T00:00:00Z`).getUTCDay() === 5;
+    for (const p of profiles.filter((x) => x.role !== "super_admin")) {
+      const id = String(p.id);
+      const teacher = p.role === "teacher";
+      if (id === "t16" && r() < 0.3) continue;
+      if (id === "t18" && d === weekdays[weekdays.length - 3]) continue; // sick, recorded below
+      if (d === today && r() < 0.15) continue;
+      const late = id === "t3" ? r() < 0.5 : r() < 0.06;
+      const inMin = late ? 436 + Math.floor(r() * 35) : 400 + Math.floor(r() * 34);
+      const close = teacher ? (fri ? 810 : 930) : fri ? 900 : 1020;
+      const outMin = id === "t9" && fri ? close - 40 : close + Math.floor(r() * 25) - (r() < 0.04 ? 30 : 0);
+      const away = id === "x4" && d === weekdays[weekdays.length - 5];
+      staffDays.push({
+        id: `sd${staffDays.length}`,
+        user_id: id,
+        staff_name: String(p.full_name),
+        work_date: d,
+        signed_in_at: at(d, inMin),
+        in_place: away ? "away" : r() < 0.02 ? "no_location" : "on_site",
+        in_distance_m: away ? 2400 : 40,
+        in_accuracy_m: 15,
+        signed_out_at: d === today ? null : r() < 0.03 ? null : at(d, outMin),
+        out_place: "on_site",
+        out_distance_m: 35,
+        out_accuracy_m: 15,
+        hours_group: teacher ? "teaching" : "admin",
+        due_in: "07:15:00",
+        due_out: `${String(Math.floor(close / 60)).padStart(2, "0")}:${String(close % 60).padStart(2, "0")}:00`,
+        corrected: false
+      });
+    }
+  }
+  for (const d of staffDays) if (!d.signed_out_at) d.out_place = null;
+  const staffAttendanceTables = {
+    staff_attendance_settings: [
+      { id: true, arrive_by: "07:15:00", teaching_close: "15:30:00", teaching_close_friday: "13:30:00", duty_close: "16:00:00", duty_close_friday: "14:00:00", admin_close: "17:00:00", admin_close_friday: "15:00:00", require_on_site: false, counting_from: signFrom }
+    ],
+    staff_attendance_sites: [{ id: "site1", name: "Main school building", latitude: 6.43, longitude: 3.47, radius_m: 150, active: true }],
+    staff_attendance_people: [],
+    staff_attendance: staffDays,
+    staff_absences: [
+      { id: "ab1", user_id: "t18", staff_name: "Seun Eze", starts_on: weekdays[weekdays.length - 3], ends_on: weekdays[weekdays.length - 3], reason: "sick", has_document: true, note: null, recorded_by_name: "Mr Okon", recorded_at: ts(today), withdrawn_at: null, withdrawn_by_name: null, withdrawn_reason: null }
+    ],
+    staff_attendance_closed_days: [{ day: holiday, reason: "Public holiday" }],
+    academic_terms: [{ id: "term1", name: "First Term", starts_on: addDays(today, -80), ends_on: addDays(today, 30), is_active: true }]
+  };
+
   return {
+    ...staffAttendanceTables,
     profiles,
     result_publications: headWork.result_publications,
     result_audit_log: headWork.result_audit_log,

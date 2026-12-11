@@ -61,7 +61,7 @@ function ChangeChip({ metric, previousWord, className }: { metric: MiMetric; pre
 function Headline({ pack }: { pack: MiPack }) {
   const word = pack.period.previousWord;
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 print:grid-cols-3">
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 print:grid-cols-4">
       {pack.headline.map((h) => (
         <div key={h.label} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card print:shadow-none sm:p-5">
           <div className="text-sm font-medium text-slate-500">{h.label}</div>

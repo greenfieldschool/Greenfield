@@ -40,12 +40,15 @@ export type PublishedEntry = {
   finalAverage: number | null;
 };
 
-/** Who may open Published results: admins and front desk see every class, class teachers their own classes. */
+/**
+ * Who may open Published results: admins and front desk see every class; a teacher sees the classes they are class
+ * teacher of, teach a subject in, or sign for as Head Teacher / Principal (20261211, report_viewer_class_ids()).
+ */
 export type PublishedScope = { kind: "all" } | { kind: "own"; classIds: string[] } | { kind: "none" };
 
-export function publishedScope(role: string | null | undefined, access: TeacherAccess): PublishedScope {
+export function publishedScope(role: string | null | undefined, access: TeacherAccess, viewerClassIds: string[] = []): PublishedScope {
   if (role === "admin" || role === "super_admin" || role === "front_desk") return { kind: "all" };
-  if (role === "teacher") return { kind: "own", classIds: access.classTeacherClassIds };
+  if (role === "teacher") return { kind: "own", classIds: Array.from(new Set([...access.classTeacherClassIds, ...viewerClassIds])) };
   return { kind: "none" };
 }
 
@@ -54,7 +57,10 @@ export async function publishedViewer(supabase: SupabaseClient) {
   const access = await getTeacherAccess(supabase as Parameters<typeof getTeacherAccess>[0]);
   const { data } = access.userId ? await supabase.from("profiles").select("role").eq("id", access.userId).maybeSingle() : { data: null };
   const role = (data as { role?: string } | null)?.role ?? null;
-  return { access, role, isAdmin: role === "admin" || role === "super_admin", scope: publishedScope(role, access) };
+  // The database's own list (before 20261211 is run the call fails and class teachers keep their own classes).
+  const { data: viewerIds, error } = role === "teacher" ? await supabase.rpc("report_viewer_class_ids") : { data: null, error: null };
+  const viewerClassIds = error ? [] : ((viewerIds ?? []) as string[]);
+  return { access, role, isAdmin: role === "admin" || role === "super_admin", scope: publishedScope(role, access, viewerClassIds) };
 }
 
 export function scopeAllows(scope: PublishedScope, classId: string | null) {

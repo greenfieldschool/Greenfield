@@ -175,7 +175,22 @@ people do it at once", the parent who forgets the password) and build it, then s
 - An `sr-only` header escaped `gf-table-wrap` and made the page scroll sideways: `gf-table-wrap` is `relative`.
 - On a broadsheet the outcome goes right after the name. Lists with several actions are wrapping rows
   (`md:flex-row`), not tables with an actions column that gets cut off.
-- Client-side `Link` skips `beforeunload`; use plain `<a>` away from a grid with unsaved edits.
+- Client-side `Link` skips `beforeunload`, so the sidebar and breadcrumbs dropped unsaved scores without asking.
+  `useLinkLeaveWarning` / `useLeaveWarning` (in `unsaved-changes-guard.tsx`) catch link clicks too; every grid or form
+  people type into for a while uses one (result sheet, Comments, welfare grid).
+- A second submit button in a form ("Suggest for blanks" on Comments) saved only its own work, so anything typed in
+  the other boxes was lost. Every button in a form saves what was typed first (`writeChanged` in
+  `reports/comments/page.tsx`). Forms people type into for a while get `UnsavedChangesGuard`
+  (`src/components/unsaved-changes-guard.tsx`); a component that fills a box itself sends an `input` event.
+  Other forms on the page that act on the saved values ("Submit as final", CBT copy, columns, upload) get
+  `data-save-first`: the guard refuses them, before their confirm, while there are unsaved edits. "Save any changes
+  first" in a confirm message is not enough; people click OK.
+- An admin form that asks for a year and a term separately lets a term be published under the wrong year. Pick the
+  term (shown as "2026/2027 · First term", `loadReportPicker`) and read the year from it in the action. Never show a
+  stored code ("term_results") as a label.
+- Dates: use `formatLagosDate` / `formatLagosDateTime`; a bare `toLocaleString()` shows the server's time zone and format.
+- Saving something that silently undoes other people's work (a comment change ending signatures) must say so before
+  (an `Alert` on the page, the confirm text) and after (the toast).
 - Grid state kept the previous week's edits: give the grid a `key` per class/term/week.
 - `toLocaleDateString("en-GB", { month: "short" })` gives "Sept" on some servers: format months by hand.
 - Changing a pupil's admission number used to break their portal sign-in (the login email was built from the old

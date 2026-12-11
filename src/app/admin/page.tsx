@@ -2,7 +2,10 @@ import { redirect } from "next/navigation";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { firstOrNull } from "@/lib/relations";
 import { formatLagosDate, lagosStartOfDayIso } from "@/lib/lagos-dates";
+import UrlToast from "@/components/url-toast";
+import { absenceOn, judgeDay, lagosMinutes, loadAttendanceData, loadMyToday, makeSchoolDayCheck, timeMinutes } from "@/lib/staff-attendance";
 import DashboardView, { type DashboardData } from "./DashboardView";
+import { TodayCard } from "./my-attendance/today-card";
 
 type SessionRow = {
   id: string;
@@ -76,6 +79,30 @@ export default async function AdminHomePage() {
       : Promise.resolve({ data: null })
   ]);
 
+  // Staff sign-in: the person's own card, and for admins how many staff are in today.
+  const isStaff = ["super_admin", "admin", "teacher", "front_desk", "nurse"].includes(String(profile?.role ?? ""));
+  const [myToday, staffData] = await Promise.all([
+    isStaff ? loadMyToday(supabase, user.id, String(profile?.role)) : Promise.resolve(null),
+    isAdmin ? loadAttendanceData(supabase, today, today) : Promise.resolve(null)
+  ]);
+  let staffToday: DashboardData["staffToday"] = null;
+  if (staffData && !staffData.missing) {
+    const schoolDay = makeSchoolDayCheck(staffData.terms, staffData.closedDays.map((c) => c.day))(today);
+    const signed = new Set(staffData.days.map((d) => d.user_id));
+    const expected = staffData.people.filter((p) => p.expected && !absenceOn(staffData.absences, p.id, today));
+    const verdicts = staffData.days.map((d) => judgeDay(d, today));
+    if (schoolDay || staffData.days.length) {
+      staffToday = {
+        signedIn: staffData.days.length,
+        expected: schoolDay ? expected.length : 0,
+        late: verdicts.filter((v) => (v.lateBy ?? 0) > 0).length,
+        flagged: verdicts.filter((v) => v.locationFlag).length,
+        notIn: schoolDay ? expected.filter((p) => !signed.has(p.id)).length : 0,
+        pastArrival: lagosMinutes(nowIso) > (timeMinutes(staffData.settings?.arrive_by) ?? 435)
+      };
+    }
+  }
+
   const attendanceRows = (attendance.data ?? []) as Array<{ status: string }>;
   const attendanceToday = attendanceRows.length
     ? {
@@ -116,6 +143,7 @@ export default async function AdminHomePage() {
       openExamSessions: sessions.error ? null : openSessions.length
     },
     attendanceToday,
+    staffToday,
     openSessions,
     finance: isAdmin
       ? {
@@ -142,5 +170,13 @@ export default async function AdminHomePage() {
       : null
   };
 
-  return <DashboardView data={data} />;
+  return (
+    <>
+      <UrlToast />
+      <DashboardView
+        data={data}
+        signIn={myToday && !myToday.missing ? <TodayCard t={myToday} returnTo="/admin" compact isAdmin={isAdmin} /> : null}
+      />
+    </>
+  );
 }

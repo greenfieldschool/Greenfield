@@ -6,6 +6,7 @@ import SubmitButton from "@/components/submit-button";
 import ConfirmActionButton from "@/components/confirm-action-button";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
+import { formatLagosDateTime } from "@/lib/lagos-dates";
 
 type Supabase = NonNullable<ReturnType<typeof getSupabaseServerClient>>;
 
@@ -116,8 +117,7 @@ export async function withdrawCorrection(formData: FormData) {
 }
 
 const fmt = (v: number | null) => (v === null || v === undefined ? "empty" : String(Number(v)));
-const when = (v: string) =>
-  new Date(v).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" });
+const when = (v: string) => formatLagosDateTime(v);
 
 export function CorrectionRequestCard({
   request,

@@ -4,9 +4,11 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getTeacherAccess } from "@/lib/teacher-access";
 import { buildClassReport } from "@/lib/term-report";
 import ReportCard from "@/components/report-card";
+import { displayOf } from "@/lib/result-display";
+import { loadResultSignatures } from "@/lib/signatures";
 import PrintButton from "@/components/print-button";
 import { Alert } from "@/components/ui/alert";
-import { canManageClassReports, reportsUrl } from "../_shared";
+import { reportClientFor, reportsUrl } from "../_shared";
 
 function str(v: string | string[] | undefined) {
   return (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
@@ -25,16 +27,27 @@ export default async function PrintReportCardsPage({
   const classId = str(sp.class_id);
   const termId = str(sp.term_id);
   const studentId = str(sp.student_id);
-  const showPositions = str(sp.positions) !== "0";
+  const positionsParam = str(sp.positions);
 
   const access = await getTeacherAccess(supabase);
   if (!classId || !termId) return <Alert tone="warning">Choose a class and term on the Report cards page first.</Alert>;
-  if (!canManageClassReports(access, classId)) {
-    return <Alert tone="danger">Only the class teacher of this class or an admin can print its report cards.</Alert>;
+  // Class teachers and admins, or (view only) the class's subject teachers and Head Teacher / Principal.
+  const route = await reportClientFor(supabase, access, classId);
+  if (!route.client) {
+    return (
+      <Alert tone="danger">
+        {"reason" in route && route.reason === "no-service"
+          ? "These report cards can't be shown right now (the school's server key isn't set). Please tell an admin."
+          : "You can open the report cards of classes you are class teacher of, teach a subject in, or sign for. This isn't one of them."}
+      </Alert>
+    );
   }
 
-  const report = await buildClassReport(supabase, classId, termId);
+  const report = await buildClassReport(route.client, classId, termId);
   if (!report) return <Alert tone="danger">That class or term could not be found.</Alert>;
+  // Positions follow the section's setting (Settings → Results and certificates); staff can show or hide them here.
+  const showPositions = positionsParam === "1" ? true : positionsParam === "0" ? false : displayOf(report).showPositions;
+  const signatures = await loadResultSignatures(route.client, report);
   const students = studentId ? report.students.filter((r) => r.student.id === studentId) : report.students;
   const base = { class_id: classId, term_id: termId, student_id: studentId || undefined };
 
@@ -50,7 +63,7 @@ export default async function PrintReportCardsPage({
         </Link>
         <div className="flex flex-wrap items-center gap-3">
           <Link
-            href={reportsUrl("/admin/academics/reports/print", { ...base, positions: showPositions ? "0" : undefined })}
+            href={reportsUrl("/admin/academics/reports/print", { ...base, positions: showPositions ? "0" : "1" })}
             className="text-sm font-semibold text-brand-green-700 hover:underline"
           >
             {showPositions ? "Hide positions" : "Show positions"}
@@ -66,7 +79,7 @@ export default async function PrintReportCardsPage({
       {students.length ? (
         <div className="space-y-6 print:space-y-0">
           {students.map((r) => (
-            <ReportCard key={r.student.id} report={report} student={r} showPositions={showPositions} />
+            <ReportCard key={r.student.id} report={report} student={r} showPositions={showPositions} signatures={signatures} />
           ))}
         </div>
       ) : (

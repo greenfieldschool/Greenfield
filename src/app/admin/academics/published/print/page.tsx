@@ -4,6 +4,8 @@ import { ChevronLeft } from "lucide-react";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { loadPublishedReport, publishedViewer, readPublishedKey } from "@/lib/published-results";
 import ReportCard from "@/components/report-card";
+import { displayOf } from "@/lib/result-display";
+import { loadResultSignatures } from "@/lib/signatures";
 import PrintButton from "@/components/print-button";
 import { Alert } from "@/components/ui/alert";
 
@@ -27,7 +29,7 @@ export default async function PrintPublishedReportCardsPage({
   const sp = (await searchParams) ?? {};
   const key = readPublishedKey(sp);
   const studentId = (Array.isArray(sp.student_id) ? sp.student_id[0] : sp.student_id)?.trim() ?? "";
-  const showPositions = sp.positions !== "0";
+  const positionsParam = Array.isArray(sp.positions) ? sp.positions[0] : sp.positions;
   const { scope } = await publishedViewer(supabase);
 
   const result = key && scope.kind !== "none" ? await loadPublishedReport(supabase, key, scope) : { kind: "not-found" as const };
@@ -46,6 +48,9 @@ export default async function PrintPublishedReportCardsPage({
   }
 
   const { report, params } = result;
+  // Positions follow the section's setting as published; staff can show or hide them for a printout.
+  const showPositions = positionsParam === "1" ? true : positionsParam === "0" ? false : displayOf(report).showPositions;
+  const signatures = await loadResultSignatures(supabase, report);
   const students = studentId ? report.students.filter((r) => r.student.id === studentId) : report.students;
   const here = { ...params, student_id: studentId || undefined };
 
@@ -63,7 +68,7 @@ export default async function PrintPublishedReportCardsPage({
             </Link>
           ) : null}
           <Link
-            href={url(`${LIST}/print`, { ...here, positions: showPositions ? "0" : undefined })}
+            href={url(`${LIST}/print`, { ...here, positions: showPositions ? "0" : "1" })}
             className="text-sm font-semibold text-brand-green-700 hover:underline"
           >
             {showPositions ? "Hide positions" : "Show positions"}
@@ -74,7 +79,7 @@ export default async function PrintPublishedReportCardsPage({
       {students.length ? (
         <div className="space-y-6 print:space-y-0">
           {students.map((r) => (
-            <ReportCard key={r.student.id} report={report} student={r} showPositions={showPositions} />
+            <ReportCard key={r.student.id} report={report} student={r} showPositions={showPositions} signatures={signatures} />
           ))}
         </div>
       ) : (

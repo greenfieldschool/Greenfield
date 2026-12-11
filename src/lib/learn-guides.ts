@@ -27,6 +27,7 @@ export const LEARN = {
   reportCards: "report-cards",
   publishedResults: "published-results",
   certificates: "certificates",
+  signing: "signing-results",
   calendar: "academic-calendar",
   grading: "grading",
   messages: "messages",
@@ -58,7 +59,8 @@ export const LEARN = {
   familyAlerts: "family-alerts",
   starVideos: "star-videos",
   policies: "school-policies",
-  paymentPlans: "payment-plans"
+  paymentPlans: "payment-plans",
+  staffAttendance: "staff-attendance"
 } as const;
 
 export type LearnGuide = (typeof LEARN)[keyof typeof LEARN];

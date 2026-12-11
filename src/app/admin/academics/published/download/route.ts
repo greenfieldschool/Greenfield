@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   if (!key) return new NextResponse("Choose a published class result", { status: 400 });
   const { access, scope } = await publishedViewer(supabase);
   if (!access.userId) return new NextResponse("Please sign in", { status: 401 });
-  if (scope.kind === "none") return new NextResponse("Published results are for school management, front desk and class teachers", { status: 403 });
+  if (scope.kind === "none") return new NextResponse("Published results are for school management, front desk and teachers", { status: 403 });
 
   const result = await loadPublishedReport(supabase, key, scope);
   if (result.kind === "error") return new NextResponse(result.message, { status: 500 });

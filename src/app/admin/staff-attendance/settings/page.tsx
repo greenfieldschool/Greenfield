@@ -1,0 +1,205 @@
+import { Building2 } from "lucide-react";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { PageHeader } from "@/components/ui/page-header";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import SubmitButton from "@/components/submit-button";
+import UrlToast from "@/components/url-toast";
+import { PolicyExcerpt } from "@/components/policies/policy-view";
+import { LEARN } from "@/lib/learn-guides";
+import { HOURS_GROUP_LABEL, ROLE_LABEL, lagosToday, loadAttendanceData, settingTimeLabel, type HoursGroup, type StaffSite } from "@/lib/staff-attendance";
+import { saveSettings, saveSite, setPerson } from "../actions";
+import { MissingUpdate, StaffAttendanceTabs } from "../tabs";
+import { BuildingLocation } from "./building-location";
+
+const HERE = "/admin/staff-attendance/settings";
+
+const hm = (t: string | undefined, fallback: string) => (t ? t.slice(0, 5) : fallback);
+
+function SiteForm({ site, first = false }: { site?: StaffSite; first?: boolean }) {
+  const idp = site ? `site-${site.id.slice(0, 8)}` : "site-new";
+  return (
+    <form action={saveSite} className="space-y-4">
+      <input type="hidden" name="return_to" value={HERE} />
+      {site ? <input type="hidden" name="site_id" value={site.id} /> : null}
+      <div>
+        <label htmlFor={`${idp}-name`} className="gf-label">
+          Name
+        </label>
+        <input id={`${idp}-name`} name="name" required minLength={2} maxLength={80} defaultValue={site?.name ?? (first ? "Main school building" : "")}
+          placeholder="For example: College building" className="gf-input" />
+      </div>
+      <BuildingLocation idPrefix={idp} latitude={site?.latitude} longitude={site?.longitude} />
+      <div>
+        <label htmlFor={`${idp}-radius`} className="gf-label">
+          How far from the building still counts as at school (metres)
+        </label>
+        <input id={`${idp}-radius`} name="radius_m" type="number" inputMode="numeric" min={30} max={2000} step={10} required defaultValue={site?.radius_m ?? 150} className="gf-input w-40" />
+        <p className="gf-hint">
+          Measured outward from the building. Make it wide enough to take in the gate, the car park and the grounds: 150 m suits most schools.
+          Phones are less exact indoors, so a little extra room helps.
+        </p>
+      </div>
+      {site ? (
+        <div>
+          <label htmlFor={`${idp}-active`} className="gf-label">
+            In use
+          </label>
+          <select id={`${idp}-active`} name="active" defaultValue={site.active ? "on" : "off"} className="gf-select w-auto">
+            <option value="on">Yes, sign-ins are checked against it</option>
+            <option value="off">No, not used any more</option>
+          </select>
+        </div>
+      ) : null}
+      <SubmitButton pendingText="Saving…">{site ? "Save changes" : "Save the school building"}</SubmitButton>
+    </form>
+  );
+}
+
+export default async function StaffAttendanceSettingsPage() {
+  const supabase = getSupabaseServerClient();
+  if (!supabase) return null;
+  const today = lagosToday();
+  const data = await loadAttendanceData(supabase, today, today);
+  const s = data.settings;
+  const timeField = (name: string, label: string, value: string | undefined, fallback: string) => (
+    <div>
+      <label htmlFor={`set-${name}`} className="gf-label">
+        {label}
+      </label>
+      <input id={`set-${name}`} type="time" name={name} required defaultValue={hm(value, fallback)} className="gf-input" />
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      <UrlToast />
+      <PageHeader
+        eyebrow="Staff"
+        title="School building and times"
+        description="Where staff sign in, the times from the staff policy, and who is expected to sign in."
+        learn={LEARN.staffAttendance}
+      />
+      <StaffAttendanceTabs active="settings" />
+      {data.missing ? <MissingUpdate /> : null}
+
+      <Card>
+        <CardHeader
+          title="The school building"
+          description="Sign-ins are checked against the building's location: the school keeps how far each person was from it, never where they were."
+        />
+        <CardBody className="space-y-8">
+          {data.sites.map((site) => (
+            <div key={site.id} className="space-y-3 border-b border-slate-100 pb-8 last:border-0 last:pb-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <Building2 className="h-4 w-4 text-brand-green-700" aria-hidden="true" />
+                <span className="font-semibold text-slate-900">{site.name}</span>
+                <Badge tone={site.active ? "green" : "slate"}>{site.active ? `In use · ${site.radius_m} m from the building` : "Not in use"}</Badge>
+              </div>
+              <details>
+                <summary className="cursor-pointer text-sm font-semibold text-brand-green-700 hover:underline">Change it</summary>
+                <div className="mt-4">
+                  <SiteForm site={site} />
+                </div>
+              </details>
+            </div>
+          ))}
+          {data.sites.length ? (
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-brand-green-700 hover:underline">Add another building (a second campus)</summary>
+              <div className="mt-4">
+                <SiteForm />
+              </div>
+            </details>
+          ) : (
+            <SiteForm first />
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title="Times" description="From the staff policy (Starting and closing times). A change applies from the next sign-in; past days keep their times." />
+        <CardBody>
+          <form action={saveSettings} className="space-y-5">
+            <input type="hidden" name="return_to" value={HERE} />
+            <div className="max-w-xs">{timeField("arrive_by", "Everyone arrives by", s?.arrive_by, "07:15")}</div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
+                <legend className="px-1 text-sm font-semibold text-slate-900">Teaching staff close</legend>
+                {timeField("teaching_close", "Monday to Thursday", s?.teaching_close, "15:30")}
+                {timeField("teaching_close_friday", "Friday", s?.teaching_close_friday, "13:30")}
+              </fieldset>
+              <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
+                <legend className="px-1 text-sm font-semibold text-slate-900">Staff on duty close</legend>
+                {timeField("duty_close", "Monday to Thursday", s?.duty_close, "16:00")}
+                {timeField("duty_close_friday", "Friday", s?.duty_close_friday, "14:00")}
+              </fieldset>
+              <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
+                <legend className="px-1 text-sm font-semibold text-slate-900">Admin staff close</legend>
+                {timeField("admin_close", "Monday to Thursday", s?.admin_close, "17:00")}
+                {timeField("admin_close_friday", "Friday", s?.admin_close_friday, "15:00")}
+              </fieldset>
+            </div>
+            <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 text-sm text-slate-700">
+              <input type="checkbox" name="require_on_site" defaultChecked={Boolean(s?.require_on_site)} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+              <span>
+                <span className="font-semibold text-slate-900">Only accept sign-ins at school</span>
+                <span className="block text-slate-600">
+                  When this is off (recommended to start), a sign-in away from school or without a location is kept and flagged for you to check.
+                  When it is on, it is refused, so a member of staff whose phone can&apos;t find its location can&apos;t sign in until an admin adds it.
+                </span>
+              </span>
+            </label>
+            <SubmitButton pendingText="Saving…">Save times</SubmitButton>
+          </form>
+        </CardBody>
+      </Card>
+
+      <PolicyExcerpt policy="staff" section="hours" />
+
+      <Card>
+        <CardHeader
+          title="Who signs in"
+          description="Each person's closing time follows their group. Teachers start as teaching staff and everyone else as admin staff; super admin accounts don't sign in unless you switch them on."
+        />
+        <ul className="divide-y divide-slate-100">
+          {data.people.map((p) => (
+            <li key={p.id}>
+              <form action={setPerson} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-6">
+                <input type="hidden" name="return_to" value={HERE} />
+                <input type="hidden" name="user_id" value={p.id} />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-slate-900">{p.name}</div>
+                  <div className="text-xs text-slate-500">
+                    {ROLE_LABEL[p.role] ?? p.role}
+                    {p.custom ? "" : " · default"}
+                  </div>
+                </div>
+                <label className="sr-only" htmlFor={`grp-${p.id}`}>
+                  Group for {p.name}
+                </label>
+                <select id={`grp-${p.id}`} name="hours_group" defaultValue={p.hoursGroup} className="gf-select sm:w-48">
+                  {(Object.keys(HOURS_GROUP_LABEL) as HoursGroup[]).map((g) => (
+                    <option key={g} value={g}>
+                      {HOURS_GROUP_LABEL[g]}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input type="checkbox" name="expected" defaultChecked={p.expected} className="h-4 w-4 rounded border-slate-300" />
+                  Signs in
+                </label>
+                <SubmitButton variant="secondary" size="sm">
+                  Save
+                </SubmitButton>
+              </form>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <p className="text-xs text-slate-500">
+        Today: everyone arrives by {settingTimeLabel(s?.arrive_by)}. Every change on this page is saved in the log with your name.
+      </p>
+    </div>
+  );
+}

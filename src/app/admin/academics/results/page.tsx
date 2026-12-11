@@ -35,7 +35,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ButtonLink, buttonClasses } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { LEARN } from "@/lib/learn-guides";
+import UnsavedChangesGuard from "@/components/unsaved-changes-guard";
 import { classPupilsInTerm } from "@/lib/class-history";
+import { formatLagosDate, formatLagosDateTime } from "@/lib/lagos-dates";
 
 type YearRow = { id: string; name: string };
 type TermRow = { id: string; name: string; academic_year_id: string };
@@ -952,7 +954,7 @@ export default async function AdminResultSheetPage({
                 ) : lockedAt ? (
                   <>
                     <p className="text-sm text-slate-700">
-                      Submitted as final on {new Date(lockedAt).toLocaleString()}. Scores and columns are locked for everyone.
+                      Submitted as final on {formatLagosDateTime(lockedAt)}. Scores and columns are locked for everyone.
                     </p>
                     {isAdmin ? (
                       <form action={unlockSheet} className="space-y-2">
@@ -973,7 +975,7 @@ export default async function AdminResultSheetPage({
                     )}
                   </>
                 ) : (
-                  <form action={submitSheet} className="space-y-2">
+                  <form action={submitSheet} className="space-y-2" data-save-first>
                     {contextFields}
                     <p className="text-sm text-slate-700">
                       When every score is entered and checked against the marked scripts, submit the sheet as final. It is then
@@ -982,7 +984,7 @@ export default async function AdminResultSheetPage({
                     <ConfirmSubmitButton
                       confirmMessage={`Submit ${subject?.name ?? "this subject"} for ${cls?.name ?? "this class"} as final?${
                         rowsComplete < students.length ? `\n\n${students.length - rowsComplete} learner(s) still have empty boxes.` : ""
-                      }\n\nAfter this, scores can only be changed if an admin unlocks the sheet. Save any changes first.`}
+                      }\n\nAfter this, scores can only be changed if an admin unlocks the sheet.`}
                       className={buttonClasses({ variant: "primary", size: "sm" })}
                     >
                       <Lock className="h-4 w-4" aria-hidden="true" />
@@ -1017,7 +1019,7 @@ export default async function AdminResultSheetPage({
                 {locked ? (
                   <p className="text-sm text-slate-600">This sheet is locked, so no scores can be copied into it.</p>
                 ) : sessions.length ? (
-                  <form action={importCbtScores} className="grid gap-4 sm:grid-cols-3">
+                  <form action={importCbtScores} className="grid gap-4 sm:grid-cols-3" data-save-first>
                     {contextFields}
                     <div className="sm:col-span-2">
                       <label htmlFor="cbt-session" className="gf-label">
@@ -1027,7 +1029,7 @@ export default async function AdminResultSheetPage({
                         <option value="">Select exam session</option>
                         {sessions.map((s) => {
                           const test = firstOrNull(s.exam_tests);
-                          const when = s.starts_at ? new Date(s.starts_at).toLocaleDateString() : "no date";
+                          const when = s.starts_at ? formatLagosDate(s.starts_at) : "no date";
                           return (
                             <option key={s.id} value={s.id}>
                               {test?.name ?? "Exam"} ({when})
@@ -1092,7 +1094,7 @@ export default async function AdminResultSheetPage({
                 Edit columns
               </span>
             </summary>
-            <form action={saveColumns} className="space-y-4 border-t border-slate-100 px-5 py-5 sm:px-6">
+            <form action={saveColumns} className="space-y-4 border-t border-slate-100 px-5 py-5 sm:px-6" data-save-first>
               {contextFields}
               <ColumnsEditor
                 name="columns"
@@ -1175,7 +1177,7 @@ export default async function AdminResultSheetPage({
                   Bulk upload
                 </span>
               </summary>
-              <form action={bulkUpload} className="space-y-3 border-t border-slate-100 px-5 py-5 sm:px-6">
+              <form action={bulkUpload} className="space-y-3 border-t border-slate-100 px-5 py-5 sm:px-6" data-save-first>
                 {contextFields}
                 <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
                   <li>
@@ -1232,7 +1234,7 @@ export default async function AdminResultSheetPage({
             </Alert>
           ) : null}
 
-          <form action={locked ? requestCorrection : saveScores}>
+          <form id="scores-form" action={locked ? requestCorrection : saveScores}>
             {contextFields}
             <Card>
               <input type="hidden" name="student_ids" value={students.map((s) => s.id).join(",")} />
@@ -1438,6 +1440,7 @@ export default async function AdminResultSheetPage({
                       {rowsComplete}/{students.length} complete
                     </Badge>
                     <span className="hidden sm:inline">Totals and grades refresh after saving.</span>
+                    <UnsavedChangesGuard formId="scores-form" message="Unsaved scores" />
                   </div>
                   {locked && requestMode ? (
                     <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">

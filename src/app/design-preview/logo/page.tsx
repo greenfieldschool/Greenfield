@@ -109,7 +109,7 @@ export default function LogoPreview() {
         <Certificate
           report={report}
           student={student}
-          award={{ key: "x", kind: "position" as never, tier: "gold", heading: "Certificate of Excellence", title: "1st in class", reason: "coming first in JSS 2 Gold" }}
+          award={{ key: "x", kind: "position" as never, tier: "gold", heading: "Certificate of Excellence", title: "Overall Best in Class", reason: "being the overall best in JSS 2 Gold" }}
           issuedOn="2026-12-12"
         />
       </section>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, CopyPlus, RotateCcw, Save } from "lucide-react";
 import SubmitButton from "@/components/submit-button";
+import { useLinkLeaveWarning } from "@/components/unsaved-changes-guard";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
@@ -103,6 +104,8 @@ export function WeeklyGrid({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
+  // Also when leaving through a link (the sidebar's links skip beforeunload).
+  useLinkLeaveWarning(changed > 0);
 
   const set = (key: string, v: string) => setValues((old) => ({ ...old, [key]: v }));
 

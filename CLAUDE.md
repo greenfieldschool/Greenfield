@@ -44,6 +44,7 @@ to four: the skill for the area, plus the cross-cutting skills in "Skills that g
 | [notifications](.claude/skills/notifications/SKILL.md) | Portal notifications (the bell) and phone push notifications: what sends them, who gets them, the service worker, adding one for a new event |
 | [email](.claude/skills/email/SKILL.md) | Emails through the school Gmail: connection, queue and daily limit, notification/message/announcement emails, school announcements, unsubscribe |
 | [brand-logo](.claude/skills/brand-logo/SKILL.md) | The school crest/logo, its words and colours, the browser and home-screen icons, where the crest appears |
+| [staff-attendance](.claude/skills/staff-attendance/SKILL.md) | Staff signing in and out with location, the school building and radius, arrival/closing times, late/left early/absent, staff absences and closed days, corrections, the figures on the dashboard and in the management pack |
 | [inventory](.claude/skills/inventory/SKILL.md) | The school inventory / asset register (`/admin/inventory`): sections, usual items, locations, counts by condition, pictures, history, report |
 | [management-pack](.claude/skills/management-pack/SKILL.md) | The weekly/monthly management information pack for leadership (`/admin/management-pack`): figures, comparisons, notes, saved history and the nightly save, printing |
 | [school-policies](.claude/skills/school-policies/SKILL.md) | Anything the school's policies decide (times, lateness, discipline, dress, assessment, admission, fees, payment plans, scholarships, rewards, staff rules), and the policy text, Policies pages and "School policy" boxes |
@@ -64,6 +65,7 @@ to four: the skill for the area, plus the cross-cutting skills in "Skills that g
 | tells people something happened | notifications (families' bell and phone), email (staff and parents) |
 | touches money | finance-payments (+ spending-requests for money going out), data-modelling, security-and-privacy |
 | changes a figure leadership watches | management-pack |
+| touches staff arriving, leaving or absences | staff-attendance, school-policies, security-and-privacy |
 | changes how staff or families do a task | school-writing (Learn Centre / portal help) |
 | follows a school rule (times, discipline, fees, admission, rewards, staff rules) | school-policies |
 | is finished | verify-changes, then deploy only when the user asks |

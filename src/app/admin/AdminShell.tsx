@@ -43,6 +43,7 @@ import {
   NotebookPen,
   HeartHandshake,
   ListChecks,
+  PenLine,
   ScrollText,
   CalendarClock,
   History,
@@ -59,6 +60,8 @@ import {
   Wallet,
   HandCoins,
   X,
+  MapPinCheck,
+  UserRoundCheck,
   type LucideIcon
 } from "lucide-react";
 import { LogoMark } from "@/components/ui/logo";
@@ -104,6 +107,7 @@ const NAV: NavGroup[] = [
     label: "Overview",
     items: [
       { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+      { href: "/admin/my-attendance", label: "Sign in / out", icon: MapPinCheck },
       { href: "/admin/messages", label: "Messages", icon: MessagesSquare, chatOnly: true },
       { href: "/admin/spending", label: "Spending requests", icon: HandCoins },
       { href: "/admin/policies", label: "School policies", icon: ScrollText }
@@ -115,6 +119,7 @@ const NAV: NavGroup[] = [
     adminOnly: true,
     items: [
       { href: "/admin/management-pack", label: "Management pack", icon: BarChart3 },
+      { href: "/admin/staff-attendance", label: "Staff attendance", icon: UserRoundCheck },
       { href: "/admin/inventory", label: "Inventory", icon: Boxes, excludes: ["/admin/inventory/report", "/admin/inventory/history"] },
       { href: "/admin/inventory/report", label: "Inventory report", icon: ClipboardList },
       { href: "/admin/inventory/history", label: "Inventory history", icon: History }
@@ -146,6 +151,7 @@ const NAV: NavGroup[] = [
       },
       { href: "/admin/academics/results/pupil", label: "Single learner results", icon: UserRound, roles: ["teacher"] },
       { href: "/admin/academics/reports", label: "Report cards", icon: ScrollText, roles: ["teacher"] },
+      { href: "/admin/academics/signing", label: "Sign results", icon: PenLine, roles: ["teacher"] },
       { href: "/admin/academics/published", label: "Published results", icon: Archive, roles: ["teacher", "front_desk"] },
       { href: "/admin/academics/corrections", label: "Correction requests", icon: FilePen, roles: ["teacher"] },
       { href: "/admin/academics/audit", label: "Results history", icon: History, roles: ["teacher"] },
@@ -219,6 +225,11 @@ const NAV: NavGroup[] = [
 const SEGMENT_LABELS: Record<string, string> = {
   admin: "Dashboard",
   "management-pack": "Management pack",
+  "my-attendance": "Sign in and out",
+  "staff-attendance": "Staff attendance",
+  summary: "Summary",
+  absences: "Absences & closed days",
+  log: "Log",
   history: "History",
   students: "Learners",
   applications: "Applications",
@@ -240,6 +251,8 @@ const SEGMENT_LABELS: Record<string, string> = {
   comments: "Comments",
   print: "Print",
   certificates: "Certificates",
+  signing: "Sign results",
+  "results-and-certificates": "Results and certificates",
   scores: "Welfare score sheet",
   criteria: "Welfare criteria",
   assignments: "Assignments & classwork",

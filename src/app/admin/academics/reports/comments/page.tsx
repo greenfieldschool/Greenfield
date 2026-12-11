@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { MessageSquareText, Save, Wand2 } from "lucide-react";
+import { AlertTriangle, MessageSquareText, Save, Wand2 } from "lucide-react";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getTeacherAccess } from "@/lib/teacher-access";
 import { buildClassReport, ordinal, suggestedComment } from "@/lib/term-report";
@@ -13,6 +13,13 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { buttonClasses } from "@/components/ui/button";
 import { canManageClassReports, ClassTermPicker, loadReportPicker, reportsBack } from "../_shared";
 import { LEARN } from "@/lib/learn-guides";
+import { displayOf } from "@/lib/result-display";
+import { loadCommentEvidence } from "@/lib/comment-evidence";
+import { commentWarnings, suggestFromFacts } from "@/lib/comment-checks";
+import { loadSigningStatus } from "@/lib/signatures";
+import UnsavedChangesGuard from "@/components/unsaved-changes-guard";
+import CommentField from "./comment-field";
+import TermRecord from "./term-record";
 
 const PATH = "/admin/academics/reports/comments";
 
@@ -51,11 +58,34 @@ function revalidateComments() {
   revalidatePath("/portal/academics");
 }
 
-// Saves only the comments that changed. Class teacher and head teacher comments are saved separately so one
-// never blanks the other.
-async function saveComments(formData: FormData) {
-  "use server";
-  const { supabase, classId, termId, yearId, params, isAdmin } = await prepare(formData);
+type Prepared = Awaited<ReturnType<typeof prepare>>;
+
+/** Signature lines given for the class and term right now ("class_teacher", "head"). */
+async function signedLines(ctx: Prepared) {
+  const { data } = await ctx.supabase
+    .from("result_signoffs")
+    .select("line")
+    .eq("class_id", ctx.classId)
+    .eq("academic_term_id", ctx.termId)
+    .is("ended_at", null);
+  return new Set(((data ?? []) as Array<{ line: string }>).map((r) => r.line));
+}
+
+/** How many signatures a save ends: a Class Teacher's comment ends both, a head comment only the head's (20261212). */
+function signaturesEnded(before: Set<string>, classTeacherChanged: boolean, headChanged: boolean) {
+  if (classTeacherChanged) return before.size;
+  return headChanged && before.has("head") ? 1 : 0;
+}
+
+const signedNote = (n: number) =>
+  n ? ` The report cards had been signed, so ${n === 1 ? "that signature was" : "both signatures were"} removed: sign again on Sign results.` : "";
+
+/**
+ * Saves the comments that were changed in the form. Class teacher and head comments are saved separately so one
+ * never blanks the other. Used by both buttons, so "Suggest for blanks" never loses what was typed.
+ */
+async function writeChanged(ctx: Prepared, formData: FormData) {
+  const { supabase, classId, termId, yearId, params, isAdmin } = ctx;
   const studentIds = String(formData.get("student_ids") ?? "")
     .split(",")
     .map((s) => s.trim())
@@ -74,8 +104,10 @@ async function saveComments(formData: FormData) {
 
   const teacherRows: Array<ReturnType<typeof base> & { class_teacher_comment: string | null }> = [];
   const headRows: Array<ReturnType<typeof base> & { head_comment: string | null }> = [];
+  const blanks: string[] = [];
   for (const id of studentIds) {
     const ct = String(formData.get(`ct:${id}`) ?? "").trim();
+    if (formData.has(`ct:${id}`) && !ct) blanks.push(id);
     if (formData.has(`ct:${id}`) && ct !== String(formData.get(`orig_ct:${id}`) ?? "").trim()) {
       teacherRows.push({ ...base(id), class_teacher_comment: ct || null });
     }
@@ -90,36 +122,74 @@ async function saveComments(formData: FormData) {
     const { error } = await supabase.from("report_card_comments").upsert(rows, { onConflict: "student_id,academic_term_id" });
     if (error) reportsBack(PATH, params, error.message, "error");
   }
-  revalidateComments();
-  const changed = teacherRows.length + headRows.length;
-  reportsBack(PATH, params, changed ? `Saved ${changed} comment(s)` : "Nothing had changed");
+  return { classTeacher: teacherRows.length, head: headRows.length, blanks };
 }
 
-// Writes a starting comment (based on the term total) for every pupil who has no class teacher comment yet.
+async function saveComments(formData: FormData) {
+  "use server";
+  const ctx = await prepare(formData);
+  const before = await signedLines(ctx);
+  const saved = await writeChanged(ctx, formData);
+  revalidateComments();
+  const changed = saved.classTeacher + saved.head;
+  reportsBack(
+    PATH,
+    ctx.params,
+    changed
+      ? `Saved ${changed} comment${changed === 1 ? "" : "s"}.${signedNote(signaturesEnded(before, saved.classTeacher > 0, saved.head > 0))}`
+      : "Nothing had changed"
+  );
+}
+
+// Saves anything typed, then writes a starting comment for every learner whose Class Teacher's box is still empty,
+// built from their term record (subjects, weekly welfare, attendance, discipline). The teacher reads and edits each.
 async function fillSuggestions(formData: FormData) {
   "use server";
-  const { supabase, classId, termId, yearId, params } = await prepare(formData);
+  const ctx = await prepare(formData);
+  const { supabase, classId, termId, yearId, params } = ctx;
+  const before = await signedLines(ctx);
+  const saved = await writeChanged(ctx, formData);
   const report = await buildClassReport(supabase, classId, termId);
   if (!report) reportsBack(PATH, params, "That class or term could not be found", "error");
+  const evidence = await loadCommentEvidence(supabase, report);
   const {
     data: { user }
   } = await supabase.auth.getUser();
+  const blank = new Set(saved.blanks);
   const rows = report.students
-    .filter((r) => !r.comments.classTeacher?.trim() && r.termTotal !== null)
+    .filter((r) => blank.has(r.student.id) && !r.comments.classTeacher?.trim() && r.termTotal !== null)
     .map((r) => ({
       student_id: r.student.id,
       academic_term_id: termId,
       academic_year_id: yearId || null,
       class_id: classId,
-      class_teacher_comment: suggestedComment(r.student.first_name, r.termTotal),
+      class_teacher_comment: (() => {
+        const facts = evidence.get(r.student.id)?.facts;
+        return (facts ? suggestFromFacts(facts) : "") || suggestedComment(r.student.first_name, r.termTotal);
+      })(),
       updated_by: user?.id ?? null,
       updated_at: new Date().toISOString()
     }));
-  if (!rows.length) reportsBack(PATH, params, "Every learner with scores already has a comment", "error");
-  const { error } = await supabase.from("report_card_comments").upsert(rows, { onConflict: "student_id,academic_term_id" });
-  if (error) reportsBack(PATH, params, error.message, "error");
+  if (rows.length) {
+    const { error } = await supabase.from("report_card_comments").upsert(rows, { onConflict: "student_id,academic_term_id" });
+    if (error) reportsBack(PATH, params, error.message, "error");
+  }
   revalidateComments();
-  reportsBack(PATH, params, `Added suggested comments for ${rows.length} learner(s). Read through and personalise them.`);
+  const typed = saved.classTeacher + saved.head;
+  const ended = signedNote(signaturesEnded(before, saved.classTeacher > 0 || rows.length > 0, saved.head > 0));
+  if (!rows.length) {
+    reportsBack(
+      PATH,
+      params,
+      typed ? `Saved ${typed} comment${typed === 1 ? "" : "s"}. Every learner with scores already has a comment.${ended}` : "Every learner with scores already has a comment",
+      typed ? "success" : "error"
+    );
+  }
+  reportsBack(
+    PATH,
+    params,
+    `${typed ? `Saved ${typed} comment${typed === 1 ? "" : "s"} you typed, and added` : "Added"} suggested comments for ${rows.length} learner${rows.length === 1 ? "" : "s"}. Read through and personalise them.${ended}`
+  );
 }
 
 export default async function ReportCommentsPage({
@@ -143,9 +213,37 @@ export default async function ReportCommentsPage({
   const isAdmin = role === "admin" || role === "super_admin";
 
   const report = classId && termId && allowed ? await buildClassReport(supabase, classId, termId) : null;
+  const evidence = report ? await loadCommentEvidence(supabase, report) : new Map();
+  const headTitle = report ? displayOf(report).signatoryTitle : "Head Teacher";
+  const signing = report ? await loadSigningStatus(supabase, report) : null;
+  const signedBy = signing
+    ? [
+        signing.classTeacher.signed ? `${signing.classTeacher.signed.name} (Class Teacher)` : null,
+        signing.head.signed ? `${signing.head.signed.name} (${headTitle})` : null
+      ].filter(Boolean)
+    : [];
 
-  const textarea =
-    "w-full min-h-[4.5rem] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm outline-none transition focus:border-brand-green-500 focus:ring-4 focus:ring-brand-green-500/15 disabled:bg-slate-50 disabled:text-slate-500";
+  // Saved comments that are word for word the same as other learners' (pasted across the class).
+  const key = (t: string | null) => (t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  const countBy = (texts: Array<string | null>) => {
+    const m = new Map<string, number>();
+    for (const t of texts) if (key(t)) m.set(key(t), (m.get(key(t)) ?? 0) + 1);
+    return m;
+  };
+  const ctCounts = countBy(report?.students.map((r) => r.comments.classTeacher) ?? []);
+  const headCounts = countBy(report?.students.map((r) => r.comments.head) ?? []);
+  const sameAs = (m: Map<string, number>, t: string | null) => (key(t) ? (m.get(key(t)) ?? 1) - 1 : 0);
+  const toCheck = report
+    ? report.students.filter((r) => {
+        const f = evidence.get(r.student.id)?.facts;
+        if (!f) return false;
+        return (
+          commentWarnings(r.comments.classTeacher ?? "", f, sameAs(ctCounts, r.comments.classTeacher)).length > 0 ||
+          commentWarnings(r.comments.head ?? "", f, sameAs(headCounts, r.comments.head), "head").length > 0
+        );
+      }).length
+    : 0;
+  const blanks = report ? report.students.filter((r) => !r.comments.classTeacher?.trim()).length : 0;
 
   return (
     <div className="space-y-6">
@@ -154,7 +252,7 @@ export default async function ReportCommentsPage({
         learn={LEARN.reportCards}
         eyebrow="Report cards"
         title="Comments"
-        description="The class teacher writes a comment for every learner; the head teacher (admin) adds theirs. Only comments you change are saved."
+        description="The class teacher writes a comment for every learner; an admin adds the Head Teacher's or Principal's. Each learner's term record sits beside the boxes so the comment matches the term. Only comments you change are saved."
         back={{ href: `/admin/academics/reports?class_id=${classId}&term_id=${termId}`, label: "Report cards" }}
       />
 
@@ -173,18 +271,31 @@ export default async function ReportCommentsPage({
       ) : !report ? (
         <Alert tone="danger">That class or term could not be found.</Alert>
       ) : (
-        <form action={saveComments}>
+        <>
+        {signedBy.length ? (
+          <Alert tone="warning" title="These report cards are signed">
+            Signed by {signedBy.join(" and ")}. Changing a Class Teacher&apos;s comment removes both signatures; changing the {headTitle}&apos;s comment
+            removes only theirs. They then sign again on{" "}
+            <a href={`/admin/academics/signing?term_id=${termId}`} className="font-semibold underline">
+              Sign results
+            </a>
+            .
+          </Alert>
+        ) : null}
+        <form id="comments-form" action={saveComments}>
           <input type="hidden" name="class_id" value={classId} />
           <input type="hidden" name="term_id" value={termId} />
           <input type="hidden" name="student_ids" value={report.students.map((r) => r.student.id).join(",")} />
           <Card>
             <CardHeader
               title={`${report.cls.name} · ${report.term.name}`}
-              description={`Class teacher comments ${report.completeness.classCommentsDone}/${report.students.length} · head teacher ${report.completeness.headCommentsDone}/${report.students.length}`}
+              description={`Class Teacher's comments ${report.completeness.classCommentsDone}/${report.students.length} · ${headTitle}'s ${report.completeness.headCommentsDone}/${report.students.length}`}
               action={
                 <ConfirmActionButton
                   formAction={fillSuggestions}
-                  confirmMessage="Write a suggested comment (based on the term total) for every learner who has no class teacher comment yet? You can edit them afterwards."
+                  confirmMessage={`Write a suggested comment for every learner who has no Class Teacher's comment yet? Each is built from the learner's subjects, weekly welfare, attendance and discipline this term. Anything you have typed is saved too. Read and edit them afterwards.${
+                    signedBy.length ? "\n\nThese report cards are signed: adding comments removes the signatures, and they must be signed again." : ""
+                  }`}
                   className={buttonClasses({ variant: "secondary", size: "sm" })}
                 >
                   <Wand2 className="h-4 w-4" aria-hidden="true" />
@@ -192,45 +303,76 @@ export default async function ReportCommentsPage({
                 </ConfirmActionButton>
               }
             />
+            {report.students.length && (toCheck || blanks) ? (
+              <div className="flex items-start gap-2 border-b border-slate-100 bg-brand-gold-50/60 px-5 py-3 text-sm text-brand-gold-900 sm:px-6">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {[
+                    blanks ? `${blanks} learner${blanks === 1 ? " has" : "s have"} no class teacher comment yet` : null,
+                    toCheck ? `${toCheck} comment${toCheck === 1 ? "" : "s"} may not match the term record (see the notes under each box)` : null
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  . These are only checks: you can still save and sign.
+                </span>
+              </div>
+            ) : null}
             {report.students.length ? (
               <ul className="divide-y divide-slate-100">
                 {report.students.map((r) => {
                   const id = r.student.id;
+                  const ev = evidence.get(id);
                   return (
-                    <li key={id} className="grid gap-3 px-5 py-4 sm:px-6 lg:grid-cols-[14rem_1fr_1fr]">
+                    <li key={id} className="grid gap-4 px-5 py-4 sm:px-6 lg:grid-cols-[17rem_1fr]">
                       <div>
                         <div className="font-semibold text-slate-900">
                           {r.student.last_name} {r.student.first_name}
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="mb-2 text-xs text-slate-500">
                           Final score {r.termTotal ?? "—"}
                           {r.termGrade ? ` · ${r.termGrade}` : ""}
-                          {r.position ? ` · ${ordinal(r.position)}` : ""}
+                          {r.position ? ` · ${ordinal(r.position)}` : ""} · Academic {r.academicAverage ?? "—"} · Welfare {r.welfare.percent ?? "—"}
                         </div>
-                        <div className="text-xs text-slate-500">
-                          Academic {r.academicAverage ?? "—"} · Welfare {r.welfare.percent ?? "—"}
-                        </div>
+                        {ev ? (
+                          <details open>
+                            <summary className="cursor-pointer text-xs font-semibold text-brand-green-700 lg:hidden">Term record</summary>
+                            <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2.5">
+                              <TermRecord e={ev} />
+                            </div>
+                          </details>
+                        ) : null}
                       </div>
+                      <div className="grid content-start gap-4 2xl:grid-cols-2">
                       <div>
-                        <label htmlFor={`ct-${id}`} className="text-xs font-semibold text-slate-600">
-                          Class teacher
-                        </label>
                         <input type="hidden" name={`orig_ct:${id}`} value={r.comments.classTeacher ?? ""} />
-                        <textarea id={`ct-${id}`} name={`ct:${id}`} className={textarea} defaultValue={r.comments.classTeacher ?? ""} maxLength={600} />
+                        {ev ? (
+                          <CommentField
+                            name={`ct:${id}`}
+                            label="Class Teacher's comment"
+                            learner={`${r.student.first_name} ${r.student.last_name}`}
+                            defaultValue={r.comments.classTeacher ?? ""}
+                            facts={ev.facts}
+                            suggestion={suggestFromFacts(ev.facts) || undefined}
+                            sameAsOthers={sameAs(ctCounts, r.comments.classTeacher)}
+                            line="class_teacher"
+                          />
+                        ) : null}
                       </div>
                       <div>
-                        <label htmlFor={`head-${id}`} className="text-xs font-semibold text-slate-600">
-                          Head teacher {isAdmin ? "" : "(admin only)"}
-                        </label>
                         <input type="hidden" name={`orig_head:${id}`} value={r.comments.head ?? ""} />
-                        <textarea
-                          id={`head-${id}`}
-                          name={`head:${id}`}
-                          className={textarea}
-                          defaultValue={r.comments.head ?? ""}
-                          maxLength={600}
-                          disabled={!isAdmin}
-                        />
+                        {ev ? (
+                          <CommentField
+                            name={`head:${id}`}
+                            label={`${headTitle}'s comment${isAdmin ? "" : " (admin only)"}`}
+                            learner={`${r.student.first_name} ${r.student.last_name}`}
+                            defaultValue={r.comments.head ?? ""}
+                            facts={ev.facts}
+                            sameAsOthers={sameAs(headCounts, r.comments.head)}
+                            line="head"
+                            disabled={!isAdmin}
+                          />
+                        ) : null}
+                      </div>
                       </div>
                     </li>
                   );
@@ -240,7 +382,8 @@ export default async function ReportCommentsPage({
               <EmptyState icon={MessageSquareText} title="No learners in this class" />
             )}
             {report.students.length ? (
-              <div className="sticky bottom-0 flex justify-end rounded-b-2xl border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur sm:px-6">
+              <div className="sticky bottom-0 flex items-center justify-end gap-3 rounded-b-2xl border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur sm:px-6">
+                <UnsavedChangesGuard formId="comments-form" message="Unsaved changes" />
                 <SubmitButton pendingText="Saving…" className={buttonClasses({ variant: "primary" })}>
                   <span className="inline-flex items-center gap-2">
                     <Save className="h-4 w-4" aria-hidden="true" />
@@ -251,6 +394,7 @@ export default async function ReportCommentsPage({
             ) : null}
           </Card>
         </form>
+        </>
       )}
     </div>
   );
