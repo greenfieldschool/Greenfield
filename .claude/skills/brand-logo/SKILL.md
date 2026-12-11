@@ -10,61 +10,67 @@ Anything about the crest itself or the icons made from it. For the layout of the
 ui-ux-design; for certificate/report card content, results-and-reports.
 
 ## Where things live
-- `src/components/ui/logo.tsx`: the one drawing of the crest, as plain SVG.
-  - `CREST`: colours and the words on the crest (`name`, `motto`, `ribbon`). Change the words here only.
-  - Section crests: `SECTION_WORD` gives each section (`creche` / `primary` / `secondary`, the `school_level` enum on
-    `classes.level`) its second word: secondary = COLLEGE, creche and primary = SCHOOL. `crestWord(section)` and
-    `schoolName(section)` ("Greenfield College") read it; pass `section` to `Crest` / `crestShapes`. No section =
-    the whole-school crest ("SCHOOL").
-  - `crestShapes({ words, treeY, ribbonId })`: the shapes, shared by every version.
-  - `Crest`: full crest with the name, motto band and "Knowledge is Light" ribbon. For large use only (≥ ~80px
-    tall): certificates (`components/certificate.tsx`), report cards (`components/report-card.tsx`).
-  - `LogoMark`: the shield without words or ribbon, cropped to `MARK_VIEWBOX`. For nav bars, buttons, small spots.
-  - `Logo`: `LogoMark` + "Greenfield" + subtitle, used in every header and login screen.
-  - `detail="merch"` (on `Crest` / `crestShapes`): the full crest simplified for small embroidery (from 60mm): no
-    motto words, bigger name and ribbon words, 7 bold rays, heavier edges. Smallest sizes: full → merch → mark.
-  - `tone`: `"color"` (default), `"mono"` (dark green only: stamps, engraving, one-colour print), `"reverse"` (white
-    and gold on the school green: dark fabric). `fonts: "file"` names Fraunces / Plus Jakarta Sans directly for
-    standalone files (CSS variables don't exist outside the site).
-- `src/lib/crest-svg.ts` + `src/app/brand/[file]/route.ts`: print files at `/brand/<name>.svg` (list in
-  `CREST_FILES`), made by a small JSX→SVG serializer over `crestShapes`. `docs/brand.md`: the brand sheet for
-  printers (colour codes, smallest sizes, placement, don'ts). Keep it in step with `CREST_FILES`.
-- `src/components/app-icon-art.tsx` (`IconArt`): browser tab icon (`app/icon.tsx`), Apple icon (`app/apple-icon.tsx`)
-  and home-screen icons (`app/app-icon/[size]`), drawn with next/og from the same `crestShapes`.
-- Source artwork from the school: `issues/logo-extract.jpg` (certificate with the crest and their notes).
-- Dev-only preview of every size, the icons and a sample certificate: `/design-preview/logo`.
+- The crest is **the light oak** (approved by the user for the school, 11 Dec 2026, from the draft artwork; switched
+  everywhere at once, mid-term, at their request): a gold oak giving off five rays of light, a white trunk with spread
+  roots rising from three gold field rows, on a green shield with a gold edge and a thin white inner line, with the
+  "Knowledge is Light" ribbon. Brief and proposal: `docs/crest-brief.md`, `docs/proposals/greenfield-crest-proposal.pdf`.
+- `src/components/ui/logo.tsx`: the one drawing, as plain SVG.
+  - `CREST`: the name and motto words. The name is never inside the shield; it goes beside the crest or round the seal.
+  - `SECTION_WORD` / `crestWord(section)` / `schoolName(section)`: secondary = COLLEGE, creche and primary = SCHOOL
+    (`school_level` enum on `classes.level`). Only the seal and headings use it; the shield has no words.
+  - `lightOak(ink, { small, bold })`: the picture (field rows, rays, crown with branches, trunk), in a 200-wide box.
+  - `crestShapes({ words, ribbonId, tone, fonts, detail })`: the shield; `words` adds the ribbon. Without words it is
+    the simplified mark (no branches, three rays, two rows, edge 9).
+  - `sealShapes({ uid, tone, fonts, section })`: the round seal (name over the top, motto round the bottom, two stars,
+    the oak on white in the middle).
+  - Components: `Crest` (shield + ribbon, `CREST_VIEWBOX`, ratio 236/168 ≈ 1.4), `Seal` (square, `SEAL_VIEWBOX`),
+    `LogoMark` (`MARK_VIEWBOX`, ratio 212/168 ≈ 1.26), `Logo` (mark + "Greenfield" + subtitle), `CrestLockup` (logins).
+  - `detail="merch"`: bolder shield with ribbon for small embroidery (edge 8, thicker rows/branches, longer rays,
+    bigger ribbon words). `tone`: `"color"`, `"mono"` (green ink only, paper shows as white), `"reverse"` (dark
+    fabric: same as colour, the seal gets a gold outer ring). `fonts: "file"` names the fonts for standalone files.
+- `src/lib/crest-svg.ts` + `src/app/brand/[file]/route.ts`: print files at `/brand/<name>.svg` (`CREST_FILES`:
+  `greenfield-crest*`, `greenfield-seal*`, `greenfield-college-seal*`, `greenfield-mark*`), made by a small
+  JSX→SVG serializer. `docs/brand.md`: the brand sheet for printers. Keep it in step with `CREST_FILES`.
+  (The old `greenfield-college-crest*` files are gone: the shield has no name, so the college has its own seal.)
+- `src/components/app-icon-art.tsx` (`IconArt`): browser tab, Apple and home-screen icons, from `crestShapes`.
+- Dev-only previews: `/design-preview/logo` (every size, seals, icons, loader, a certificate, the previous crest in
+  `before.tsx` for comparison); `/design-preview/logo-options` (the drafts from the three rounds).
 
 ## Which version goes where (keep to this)
 | Place | Version | Motion |
 |---|---|---|
-| Home page intro, first visit per session (`motion/intro-curtain.tsx`) | `Crest`, large, on deep green | `gf-crest-anim`: the crest assembles itself (~1.4s), curtain lifts at 1.75s |
+| Home page intro, first visit per session (`motion/intro-curtain.tsx`) | `Crest`, large, on deep green | `gf-crest-anim`: the crest assembles itself (~1.3s), curtain lifts at 1.75s |
 | Staff, portal and conductor logins (`admin/login/ui.tsx`, `portal/_components/portal-ui.tsx` `LoginFrame`, `conductor/login/ui.tsx`) | `CrestLockup` (crest + area name) | `gf-crest-anim` on each visit; never delays the form |
-| Site header, menu drawer, portal nav, other small headers | `Logo` (`LogoMark` + "Greenfield" + subtitle) | `gf-logo-hover`: sun rays turn a little on hover/focus |
+| Site header, menu drawer, portal nav, other small headers | `Logo` (`LogoMark` + "Greenfield" + subtitle) | `gf-logo-hover`: the rays of light spread a little on hover/focus |
 | Admin sidebar (`AdminShell`) | `LogoMark` + text | `gf-logo-hover` |
 | Site footer (`site-footer.tsx`) | `Crest` (static) beside "Greenfield / School · Lekki, Lagos" | none |
-| Certificates, report cards | `Crest section={report.cls.level}` (static, prints) + `schoolName(level)` heading | none: printed pages never animate |
-| Loading screens: public site and staff dashboard (`motion/crest-loader.tsx`, `(site)/loading.tsx`, `admin/loading.tsx`) | `LogoMark` shapes + a gold `SHIELD` sweep path, bar and "Loading…" | `.gf-crest-loader`: light runs round the edge, rays breathe, bar slides; loops, fades in after 250ms |
+| Certificates, report cards | `Seal section={report.cls.level}` (static, prints) + `schoolName(level)` heading; certificate watermark is a faint `LogoMark` | none: printed pages never animate |
+| Loading screens (`motion/crest-loader.tsx`, `(site)/loading.tsx`, `admin/loading.tsx`) | `LogoMark` shapes + a gold `SHIELD` sweep path, bar and "Loading…" | `.gf-crest-loader`: light runs round the edge, rays breathe, bar slides |
 | Browser tab, home-screen icons (`app-icon-art.tsx`) | `LogoMark` shapes on green | none |
-| Link previews (`app/opengraph-image.tsx`, needs `metadataBase` in `app/layout.tsx`) | `LogoMark` shapes + name | none |
+| Link previews (`app/opengraph-image.tsx`) | `LogoMark` shapes + name | none |
 | Emails (`lib/email/templates.ts` header) | `/app-icon/192` PNG (Gmail can't show SVG) | none |
 | Merchandise, print | files from `/brand/*.svg`, see `docs/brand.md` | — |
 
 ## Animation
-- `.gf-crest-anim` in `globals.css` animates the parts tagged `data-part` in `crestShapes` (edge, field, words, band,
-  sun, rays, hill, tree, ribbon, ribbon-words, star). Transform and opacity only (plus the edge's stroke dash), inside
-  `prefers-reduced-motion: no-preference`, so reduced motion shows the finished crest at once. `--cd` shifts the start.
+- `.gf-crest-anim` in `globals.css` animates the parts tagged `data-part` in `crestShapes`: edge (gold rim draws),
+  field, line (inner white line), hill (the field rows), tree (crown, branches and trunk sprout from the ground), rays
+  (light spreads from the crown), ribbon, ribbon-words. Transform and opacity only (plus the edge's stroke dash),
+  inside `prefers-reduced-motion: no-preference`. `--cd` shifts the start. Old rules for sun/words/band/star stay
+  harmless for the `before.tsx` preview.
 - Keep `data-part` names stable; they are the animation's hooks. Elements with a `transform` attribute can't take a
-  CSS transform, so put `data-part` on a child (the tree is wrapped in its own `<g>` inside the scaled group).
+  CSS transform, so `data-part` goes on children inside the `INSET` group.
 - One big crest animation per screen at most; small marks only get the hover touch.
-- The loader only shows mid-navigation; check it at `/design-preview/logo#loader`.
-- Testing in the built-in browser: when the pane is hidden the page's animation clock stops at 0 and everything
-  looks invisible. Run `document.getAnimations().forEach(a => a.finish())` to see the end state, or show the pane.
+- Testing in the built-in browser: when the pane is hidden the animation clock stops at 0 and everything looks
+  invisible; show the pane. `document.getAnimations().forEach(a => a.finish())` throws on the loader's infinite loops:
+  finish only finite ones.
 
 ## Rules
 - One drawing. Never paste a second copy of the crest paths into another file; import from `logo.tsx`.
-- The school's wishes on the crest (Nov 2026): the motto band "Excellence in Character & Academics" is dark green
-  with white words; the "Knowledge is Light" ribbon is white with a green edge and a gold outline outside it (no
-  dark green fill).
+- The crest carries one motto, "Knowledge is Light", on the ribbon and round the seal. "Excellence in Character &
+  Academics" is the strapline for letterheads and the website, never on the crest. No founding year on the seal
+  (decided Dec 2026).
+- The live artwork is the in-app draft. A designer's finished version may replace it later: redraw inside `lightOak`
+  / `crestShapes` / `sealShapes` so every output follows, and keep the viewBoxes or update every sized caller.
 - Design for merchandise, not just screens: nothing thinner than ~1.5 units (≈1mm stitched at 75mm wide), flat spot
   colours only (no gradients, shadows or transparency), at most 3 colours (green, gold, white), and every new
   element must also work in `mono` and `reverse`. Hairlines and tiny words vanish in embroidery.
@@ -72,7 +78,8 @@ ui-ux-design; for certificate/report card content, results-and-reports.
   write it out; if you add a new camelCase SVG attribute, add it to `DASHED` there.
 - Words that must fit use `textLength` + `lengthAdjust="spacingAndGlyphs"`, so they never run into the shield edge
   whatever font loads.
-- Size the crest by passing `className` with both height and width. The default size is used only when no
+- Size the crest by passing `className` with both height and width, in the drawing's ratio (crest ≈ 1.4 tall to 1
+  wide, mark ≈ 1.26, seal 1); a wrong ratio leaves the drawing small inside its box. The default size is used only when no
   `className` is given, because `cn` is plain `clsx` (no tailwind-merge), so `h-10` and `h-40` together fight.
 
 ## Pitfalls we hit
@@ -134,5 +141,5 @@ Before calling the work done, answer these as a brand identity designer (30+ yea
 - `npx tsc --noEmit -p .`, `npx next lint --dir src`.
 - Dev server, open `/design-preview/logo`; check `/icon`, `/apple-icon`, `/app-icon/512`, `/app-icon/512-maskable`
   return 200 and look right (the icon routes fail with a 500 if satori can't draw something).
-- Open `/brand/greenfield-crest.svg`, `/brand/greenfield-crest-dark.svg` and `/brand/greenfield-college-crest.svg` directly: they must draw on their own
-  (ribbon words on the curve, transparent background).
+- Open `/brand/greenfield-crest.svg`, `/brand/greenfield-crest-merch-dark.svg` and `/brand/greenfield-college-seal.svg` directly: they must draw on their own
+  (ribbon and ring words on their curves, transparent background).

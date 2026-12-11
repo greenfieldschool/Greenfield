@@ -1,32 +1,31 @@
 import { useId } from "react";
 import { cn } from "@/lib/cn";
 
-// The Greenfield crest, redrawn from the school's certificate artwork (issues/logo-extract.jpg):
-// a white shield with a gold, green and gold edge; the school name; the motto "Excellence in Character & Academics"
-// on a dark green band; an oak on a green hill in front of a rising sun; and the "Knowledge is Light" ribbon (white,
-// green edge, gold outline, gold folds) with two gold stars.
+// The Greenfield crest: "the light oak" (approved Dec 2026; docs/proposals/greenfield-crest-proposal.pdf and
+// docs/crest-brief.md). A golden oak gives off light (Knowledge is Light; learning that lasts for generations); its
+// white trunk rises with spread roots out of an open, ploughed field (anyone, from any background, can grow here). On
+// a green shield with a gold edge and the motto ribbon. The school's name sits outside the shield (beside it, or round
+// the seal), so the only words on the crest are the motto.
 //
 // Versions of the same drawing:
-// - `Crest`     the full crest with all its words. For large use only (≥ ~80px tall): certificates, report cards.
-// - `LogoMark`  the shield without words or ribbon, for nav bars, buttons and the browser/app icon.
-// - `detail="merch"` the full crest simplified for small embroidery and print (caps, polo chests from 60mm): no
-//               motto words (the band stays as a plain bar), bigger name and ribbon words, fewer and bolder sun rays,
-//               heavier edges. Same silhouette, so it is recognisably the same crest.
-// - `tone="mono"`    dark green only, for rubber stamps, engraving, one-colour screen print and photocopies.
-// - `tone="reverse"` white and gold on the school green, for dark fabric (polos, caps, bags) and dark signs.
-// Line weights are sized for embroidery: nothing is thinner than ~1mm when the full crest is 75mm wide (see
-// docs/brand.md for minimum sizes and colour codes). Print files: /brand/<name>.svg (app/brand/[file]/route.ts).
-// All share the shapes below, so they always match. Plain SVG (no clip paths or gradients), so many can sit on one
-// page and next/og's ImageResponse can draw them (app-icon-art.tsx).
+// - `Crest`     shield with the "Knowledge is Light" ribbon. Website, logins, footer, letterheads, signs, blazer badges.
+// - `Seal`      the oak in a round seal with the name and motto round the ring. Report cards, certificates, stamps.
+//               Secondary reads GREENFIELD COLLEGE (SECTION_WORD); creche and primary GREENFIELD SCHOOL.
+// - `LogoMark`  the shield without the ribbon, simplified (no branches, three rays, two rows): nav bars, buttons,
+//               the browser tab and home-screen icons.
+// - `detail="merch"` the shield with ribbon made bolder for small embroidery (polo chests and caps from 60mm).
+// - `tone="mono"`    one colour (green, with the paper or fabric showing as white): stamps, engraving, photocopies.
+// - `tone="reverse"` for dark fabric: the green shield sits on the fabric and the gold edge and ring carry it.
+// Flat green, gold and white only; nothing thinner than ~1.5 units, so it stitches and photocopies (docs/brand.md).
+// Plain SVG (no clip paths or gradients), so many can sit on one page and next/og can draw it (app-icon-art.tsx).
+// Print files: /brand/<name>.svg (app/brand/[file]/route.ts, lib/crest-svg.ts).
 
 export type CrestTone = "color" | "mono" | "reverse";
 export type CrestDetail = "full" | "merch";
-// Where the tree sits in each version.
-export const CREST_TREE_Y: Record<CrestDetail, number> = { full: 130, merch: 133 };
 
 export const CREST = {
-  // The words on the crest. "SCHOOL" is the whole school's crest (site, logins, icons). Each section can carry its own
-  // second word (SECTION_WORD below), used where we know the pupil's section: report cards and certificates.
+  // The name, written beside the crest or round the seal ("GREENFIELD" + the section word). The ribbon carries the
+  // crest's one motto; "Excellence in Character & Academics" is the strapline for letterheads and the website.
   name: ["GREENFIELD", "SCHOOL"],
   motto: "Excellence in Character & Academics",
   ribbon: "KNOWLEDGE IS LIGHT"
@@ -34,13 +33,12 @@ export const CREST = {
 
 // Sections match the database's `school_level` enum (classes.level).
 export type SchoolSection = "creche" | "primary" | "secondary";
-// The second word on each section's crest. Secondary pupils are "Greenfield College" (as on the school's original
-// certificate artwork); creche and primary stay "Greenfield School". Change a section's word here and its crests,
-// report cards and certificates follow.
+// The second word of the name for each section. Secondary pupils are "Greenfield College" (as on the school's original
+// certificate artwork); creche and primary stay "Greenfield School". Used round the seal and in headings.
 export const SECTION_WORD: Record<SchoolSection, string> = { creche: "SCHOOL", primary: "SCHOOL", secondary: "COLLEGE" };
 
 const isSection = (v: unknown): v is SchoolSection => v === "creche" || v === "primary" || v === "secondary";
-/** The crest's second word for a section; the whole-school word when the section is unknown. */
+/** The name's second word for a section; the whole-school word when the section is unknown. */
 export function crestWord(section?: string | null) {
   return isSection(section) ? SECTION_WORD[section] : CREST.name[1];
 }
@@ -50,14 +48,24 @@ export function schoolName(section?: string | null) {
   return `Greenfield ${w.charAt(0)}${w.slice(1).toLowerCase()}`;
 }
 
-// `ink` is the main drawing colour (green on white; white on the dark-fabric version), `paper` the field behind it,
-// `bandText` the motto words on the band.
-type Palette = { ink: string; gold: string; goldDeep: string; goldLight: string; sun: string; paper: string; bandText: string };
 const GREEN = "#0B3D2E";
-const PALETTE: Record<CrestTone, Palette> = {
-  color: { ink: GREEN, gold: "#C9961A", goldDeep: "#8A6511", goldLight: "#EDC54C", sun: "#F7E9BC", paper: "#FFFFFF", bandText: "#FFFFFF" },
-  mono: { ink: GREEN, gold: GREEN, goldDeep: GREEN, goldLight: "#FFFFFF", sun: "#FFFFFF", paper: "#FFFFFF", bandText: "#FFFFFF" },
-  reverse: { ink: "#FFFFFF", gold: "#D4A72C", goldDeep: "#A97E14", goldLight: GREEN, sun: GREEN, paper: GREEN, bandText: GREEN }
+const GOLD = "#C9961A";
+const WHITE = "#FFFFFF";
+
+// field: the shield; edge: its outer rim; line: the thin inner line; crown: the oak's leaves; branch: lines on the
+// crown; trunk: trunk and roots; accent: rays and field rows; ribbon / ribbonEdge / ribbonText: the motto ribbon.
+type ShieldInk = { field: string; edge: string; line: string; crown: string; branch: string; trunk: string; accent: string; ribbon: string; ribbonEdge: string; ribbonText: string };
+const SHIELD_INK: Record<CrestTone, ShieldInk> = {
+  color: { field: GREEN, edge: GOLD, line: WHITE, crown: GOLD, branch: GREEN, trunk: WHITE, accent: GOLD, ribbon: WHITE, ribbonEdge: GOLD, ribbonText: GREEN },
+  mono: { field: GREEN, edge: GREEN, line: WHITE, crown: WHITE, branch: GREEN, trunk: WHITE, accent: WHITE, ribbon: WHITE, ribbonEdge: GREEN, ribbonText: GREEN },
+  reverse: { field: GREEN, edge: GOLD, line: WHITE, crown: GOLD, branch: GREEN, trunk: WHITE, accent: GOLD, ribbon: WHITE, ribbonEdge: GOLD, ribbonText: GREEN }
+};
+// The oak on white paper (inside the seal): green trunk, white branches on the gold crown.
+type OakInk = { crown: string; branch: string; trunk: string; accent: string };
+const PAPER_INK: Record<CrestTone, OakInk> = {
+  color: { crown: GOLD, branch: WHITE, trunk: GREEN, accent: GOLD },
+  mono: { crown: GREEN, branch: WHITE, trunk: GREEN, accent: GREEN },
+  reverse: { crown: GOLD, branch: WHITE, trunk: GREEN, accent: GOLD }
 };
 
 // Fonts: the app uses the site's loaded fonts; standalone files (print, merch) name the fonts directly.
@@ -70,241 +78,223 @@ const FONTS: Record<CrestFonts, { serif: string; sans: string }> = {
   file: { serif: "Fraunces, Georgia, 'Times New Roman', serif", sans: "'Plus Jakarta Sans', 'Helvetica Neue', Arial, sans-serif" }
 };
 
-export const CREST_VIEWBOX = "0 0 200 224";
-export const CREST_RATIO = 224 / 200;
-// The small mark has no ribbon or stars, so it is cropped to the shield.
-export const MARK_VIEWBOX = "18 0 164 222";
-export const MARK_TREE_Y = 122;
+// Shield with ribbon, cropped to the drawing.
+export const CREST_VIEWBOX = "16 8 168 236";
+export const CREST_RATIO = 236 / 168;
+// The small mark: the shield on its own.
+export const MARK_VIEWBOX = "16 8 168 212";
+export const MARK_RATIO = 212 / 168;
+export const SEAL_VIEWBOX = "0 0 220 220";
 
-// Heater shield with an arched top that rises to a point in the middle.
-export const SHIELD = "M28 22Q66 27 100 8Q134 27 172 22V108C172 158 144 190 100 212C56 190 28 158 28 108Z";
-const RIBBON = "M28 166Q100 186 172 166L172 189Q100 209 28 189Z";
-const RIBBON_TEXT_PATH = "M30 182Q100 202 170 182";
-const TAIL_LEFT = "M38 172L5 175L15 186L5 197L38 195Z";
-const TAIL_RIGHT = "M162 172L195 175L185 186L195 197L162 195Z";
-const FOLD_LEFT = "M28 189L38 195L38 186Z";
-const FOLD_RIGHT = "M172 189L162 195L162 186Z";
+// A shield with a flat top and a pointed base.
+export const SHIELD = "M24 16H176V104C176 158 144 192 100 212C56 192 24 158 24 104Z";
+// The picture sits inside the shield's thin inner line, scaled to 88% round the shield's middle.
+const INSET = "translate(100 112) scale(0.88) translate(-100 -112)";
+const RIBBON = "M22 206Q100 226 178 206V228Q100 248 22 228Z";
+const RIBBON_TEXT_PATH = "M30 222Q100 241 170 222";
 
 const f = (n: number) => n.toFixed(2);
 
 function star(cx: number, cy: number, r: number) {
   const pts: string[] = [];
   for (let i = 0; i < 10; i++) {
-    const rad = i % 2 === 0 ? r : r * 0.42;
+    const rad = i % 2 === 0 ? r : r * 0.45;
     const a = (Math.PI / 5) * i - Math.PI / 2;
     pts.push(`${f(cx + rad * Math.cos(a))},${f(cy + rad * Math.sin(a))}`);
   }
   return pts.join(" ");
 }
 
-// Tapered sun rays: thin wedges that stay solid when printed small or photocopied (hairlines break up).
-// `step` is the angle between rays and `half` the half-width of each wedge at its outer end, in degrees.
-function rays(cx: number, cy: number, inner: number, outer: number, step = 15, half = 3.2) {
+// The oak's crown: wider than tall, lobed all round, centred on (cx, cy). One path, so it stitches as one shape.
+function oak(cx: number, cy: number, rx: number, ry: number, lobes: number, lobeR: number) {
+  let d = "";
+  for (let i = 0; i <= lobes; i++) {
+    const a = (Math.PI * 2 * i) / lobes - Math.PI / 2;
+    const x = f(cx + rx * Math.cos(a));
+    const y = f(cy + ry * Math.sin(a));
+    d += i === 0 ? `M${x} ${y}` : `A${lobeR} ${lobeR} 0 0 1 ${x} ${y}`;
+  }
+  return d + "Z";
+}
+// Rays of light round the top of the crown: tapered wedges a fixed gap outside its edge (strong, not hairlines).
+function halo(cx: number, cy: number, rx: number, ry: number, gap: number, len: number, degs: number[], half: number) {
   const out: string[] = [];
-  for (let deg = -180 + step; deg <= -step + 0.01; deg += step) {
+  for (const deg of degs) {
     const a = (deg * Math.PI) / 180;
     const w = (half * Math.PI) / 180;
+    const edge = (rx * ry) / Math.sqrt((ry * Math.cos(a)) ** 2 + (rx * Math.sin(a)) ** 2);
     const p = (r: number, ang: number) => `${f(cx + r * Math.cos(ang))} ${f(cy + r * Math.sin(ang))}`;
-    out.push(`M${p(inner, a)}L${p(outer, a - w)}L${p(outer, a + w)}Z`);
+    out.push(`M${p(edge + gap, a)}L${p(edge + gap + len, a - w)}L${p(edge + gap + len, a + w)}Z`);
   }
   return out.join("");
 }
 
-// Oak canopy: one scalloped silhouette (lobes drawn as arcs around the outline), centred on (100, ty).
-function canopy(ty: number) {
-  const pts: Array<[number, number, number]> = [
-    // [dx, dy, arc radius to reach this point]
-    [-30, 2, 9],
-    [-21, -12, 9],
-    [-9, -20, 8.5],
-    [9, -20, 10],
-    [21, -12, 8.5],
-    [30, 2, 9],
-    [26, 16, 8],
-    [12, 20, 8],
-    [0, 19, 7],
-    [-12, 20, 7],
-    [-26, 16, 8]
-  ];
-  let d = `M${f(100 - 26)} ${f(ty + 16)}`;
-  for (const [dx, dy, r] of pts) d += `A${r} ${r} 0 0 1 ${f(100 + dx)} ${f(ty + dy)}`;
-  return d + "Z";
-}
-
-// Trunk with two branches into the canopy and a root flare.
-function trunk(ty: number) {
-  const y = (n: number) => f(ty + n);
+// The light oak, drawn in a 200-wide box (crown centred on 100, 92). `small` drops the branches, keeps three rays and
+// two rows, and thickens everything, for icons and the browser tab. `bold` is the merch weight.
+function lightOak(ink: OakInk, { small = false, bold = false }: { small?: boolean; bold?: boolean } = {}) {
+  const rows = small
+    ? "M38 182Q100 164 162 182M60 198Q100 186 140 198"
+    : "M40 180Q100 166 160 180M54 193Q100 182 146 193M70 205Q100 197 130 205";
+  const trunk = small
+    ? "M80 174C89 171 94 165 95 156C96 146 96 136 95.5 122H104.5C104 136 104 146 105 156C106 165 111 171 120 174Z"
+    : bold
+      ? "M81 174C89.5 171 94.5 166 95.5 157C96.5 147 96.6 137 96.2 124H103.8C103.4 137 103.5 147 104.5 157C105.5 166 110.5 171 119 174Z"
+      : "M82 174C90 171 95 166 96 157C97 147 97.2 137 97 124H103C102.8 137 103 147 104 157C105 166 110 171 118 174Z";
   return (
-    `M95 ${y(36)}C96.5 ${y(29)} 97 ${y(23)} 96 ${y(17)}L89 ${y(10)}L91.5 ${y(8.5)}L98.5 ${y(14)}L100 ${y(6)}` +
-    `L101.5 ${y(14)}L108.5 ${y(8.5)}L111 ${y(10)}L104 ${y(17)}C103 ${y(23)} 103.5 ${y(29)} 105 ${y(36)}` +
-    `C108 ${y(36.5)} 111 ${y(37.5)} 113 ${y(39)}H87C89 ${y(37.5)} 92 ${y(36.5)} 95 ${y(36)}Z`
+    <g>
+      {/* The field: open ground, ploughed into rows. */}
+      <path data-part="hill" d={rows} fill="none" stroke={ink.accent} strokeWidth={small ? 7 : bold ? 5.5 : 4.5} strokeLinecap="round" />
+      {/* The light the oak gives off. */}
+      <path
+        data-part="rays"
+        d={halo(100, 92, 46, 34, 9, small ? 18 : bold ? 16 : 15, small ? [-145, -90, -35] : [-150, -120, -90, -60, -30], small ? 9 : bold ? 7 : 6)}
+        fill={ink.accent}
+      />
+      {/* The tree: gold crown with its branches, and the trunk rising out of the field with its roots spread. */}
+      <g data-part="tree">
+        <path d={oak(100, 92, 46, 34, small ? 9 : 13, small ? 18 : 13)} fill={ink.crown} />
+        {small ? null : (
+          <path d="M100 126V96M100 116L84 101M100 111L116 96" fill="none" stroke={ink.branch} strokeWidth={bold ? 5.2 : 4.2} strokeLinecap="round" />
+        )}
+        <path d={trunk} fill={ink.trunk} />
+      </g>
+    </g>
   );
 }
 
-// The shapes shared by every version. Called as a function (not a component), and grouped with <g> rather than
-// fragments, so next/og can render it inside <svg>.
-// `treeY` places the tree; `ribbonId` must be unique on the page (the ribbon words follow a curve referred to by id).
+// The shield, and with `words` the motto ribbon. Called as a function (not a component), and grouped with <g> rather
+// than fragments, so next/og can render it inside <svg>. `ribbonId` must be unique on the page (the ribbon words
+// follow a curve referred to by id). `data-part` names each piece for the CSS animation (.gf-crest-anim in
+// globals.css); it changes nothing in the drawing.
 export function crestShapes({
   words,
-  treeY,
   ribbonId = "gf-crest-ribbon",
   tone = "color",
   fonts = "app",
-  detail = "full",
-  section
+  detail = "full"
 }: {
   words: boolean;
-  treeY: number;
   ribbonId?: string;
   tone?: CrestTone;
   fonts?: CrestFonts;
   detail?: CrestDetail;
-  /** creche / primary / secondary: picks the second word (SECTION_WORD). Leave out for the whole-school crest. */
-  section?: string | null;
 }) {
-  const word = crestWord(section);
-  // The second word keeps the same letter spacing whatever its length ("SCHOOL" = 52 units wide on the full crest),
-  // and the gold rules and diamonds beside it move out to make room.
-  const wordW = word.length * (52 / 6);
-  const half = wordW / 2;
-  const dl = 100 - half - 10; // centre of the left diamond (64 for "SCHOOL")
-  const dr = 100 + half + 10;
-  const c = PALETTE[tone];
-  const ty = treeY; // centre of the canopy
-  const merch = words && detail === "merch";
-  const s = !words ? 1.3 : merch ? 1 : 0.9; // the small mark has room for a bigger tree
-  const edge = merch ? { gold: 17, ink: 10, ribbonGold: 9, ribbonInk: 4.2 } : { gold: 15, ink: 9, ribbonGold: 7.5, ribbonInk: 3.4 };
-  const serif = { fontFamily: FONTS[fonts].serif };
-  const sans = { fontFamily: FONTS[fonts].sans };
+  const c = SHIELD_INK[tone];
+  const small = !words;
+  const bold = words && detail === "merch";
+  const edge = small ? 9 : bold ? 8 : 6;
   return (
     <g>
-      {/* Shield: gold outer edge, dark green rim, thin gold inner line, white field. `data-part` names each piece so
-          CSS can animate it (.gf-crest-anim in globals.css); it changes nothing in the drawing. */}
-      <path data-part="field" d={SHIELD} fill={c.paper} stroke="none" />
-      <path data-part="edge" d={SHIELD} pathLength={1} fill="none" stroke={c.gold} strokeWidth={edge.gold} strokeLinejoin="round" />
-      <path data-part="edge" d={SHIELD} pathLength={1} fill="none" stroke={c.ink} strokeWidth={edge.ink} strokeLinejoin="round" />
-
-      {merch ? (
-        <g data-part="words">
-          <text x={100} y={56} textAnchor="middle" fill={c.ink} fontSize={23} fontWeight={700} textLength={122} lengthAdjust="spacingAndGlyphs" style={serif}>
-            {CREST.name[0]}
-          </text>
-          <text x={100} y={80} textAnchor="middle" fill={c.ink} fontSize={16} fontWeight={700} textLength={f(word.length * (68 / 6))} lengthAdjust="spacing" style={serif}>
-            {word}
-          </text>
-          {/* The motto band without its words: too small to stitch, but the bar keeps the crest's shape. */}
-          <rect x={32} y={89} width={136} height={12} fill={c.ink} />
-        </g>
-      ) : words ? (
-        <g data-part="words">
-          <text x={100} y={50} textAnchor="middle" fill={c.ink} fontSize={19.5} fontWeight={700} textLength={116} lengthAdjust="spacingAndGlyphs" style={serif}>
-            {CREST.name[0]}
-          </text>
-          {/* Second line between gold rules and diamonds, like the certificate's ornaments. */}
-          <path d={`M44 68.5H${f(dl - 5)}M${f(dr + 5)} 68.5H156`} stroke={c.gold} strokeWidth={1.8} strokeLinecap="round" />
-          <path d={`M${f(dl - 3)} 68.5l3-3 3 3-3 3ZM${f(dr - 3)} 68.5l3-3 3 3-3 3Z`} fill={c.gold} />
-          <text x={100} y={73} textAnchor="middle" fill={c.ink} fontSize={12.5} fontWeight={700} textLength={f(wordW)} lengthAdjust="spacing" style={serif}>
-            {word}
-          </text>
-          {/* Motto band: dark green with gold rules (the school asked for the dark green background). */}
-          <rect x={32} y={83} width={136} height={19} fill={c.ink} />
-          <path d="M32 84.2H168M32 100.8H168" stroke={c.goldLight} strokeWidth={1.6} />
-          <text x={100} y={95.6} textAnchor="middle" fill={c.bandText} fontSize={8} fontWeight={600} textLength={124} lengthAdjust="spacingAndGlyphs" style={sans}>
-            {CREST.motto}
-          </text>
-        </g>
-      ) : (
-        <g data-part="band">
-          {/* Without words the band stays as a plain dark green bar near the top. */}
-          <rect x={32} y={34} width={136} height={20} fill={c.ink} />
-          <path d="M32 35H168M32 53H168" stroke={c.goldLight} strokeWidth={1.8} />
-        </g>
-      )}
-
-      {/* Rising sun, oak and hill, scaled around the centre of the canopy. */}
-      <g transform={`translate(${f(100 * (1 - s))} ${f(ty * (1 - s))}) scale(${s})`}>
-        {/* Soft sun disc on the horizon, then tapered rays. */}
-        <path data-part="sun" d={`M60 ${f(ty + 38)}A40 40 0 0 1 140 ${f(ty + 38)}Z`} fill={c.sun} stroke={tone === "color" ? "none" : c.ink} strokeWidth={2} />
-        <path data-part="rays" d={merch ? rays(100, ty + 38, 45, 58, 22.5, 5.5) : rays(100, ty + 38, 45, 57)} fill={c.gold} />
-        {/* Oak. */}
-        <g data-part="tree">
-          <path d={canopy(ty)} fill={c.ink} />
-          <path d={trunk(ty)} fill={c.ink} />
-        </g>
-        {/* Hill. */}
-        <path data-part="hill" d={`M62 ${f(ty + 41)}Q100 ${f(ty + 31)} 138 ${f(ty + 41)}Z`} fill={c.ink} />
+      <path data-part="field" d={SHIELD} fill={c.field} stroke="none" />
+      <path data-part="edge" d={SHIELD} pathLength={1} fill="none" stroke={c.edge} strokeWidth={edge} strokeLinejoin="round" />
+      <g transform={INSET}>
+        {small ? null : <path data-part="line" d={SHIELD} fill="none" stroke={c.line} strokeWidth={bold ? 2.6 : 2} strokeLinejoin="round" />}
+        {lightOak(c, { small, bold })}
       </g>
-
-      {/* Ribbon (full crest only; at icon sizes it is clutter): tails and gold folds behind, then the band. */}
-      {words ? (
-        <g data-part="ribbon" strokeLinejoin="round">
-          <path d={TAIL_LEFT} fill={c.paper} stroke={c.gold} strokeWidth={merch ? 7 : 6} />
-          <path d={TAIL_RIGHT} fill={c.paper} stroke={c.gold} strokeWidth={merch ? 7 : 6} />
-          <path d={TAIL_LEFT} fill={c.paper} stroke={c.ink} strokeWidth={merch ? 3.6 : 2.8} />
-          <path d={TAIL_RIGHT} fill={c.paper} stroke={c.ink} strokeWidth={merch ? 3.6 : 2.8} />
-          <path d={FOLD_LEFT} fill={c.goldDeep} />
-          <path d={FOLD_RIGHT} fill={c.goldDeep} />
-          <path d={RIBBON} fill={c.paper} stroke={c.gold} strokeWidth={edge.ribbonGold} />
-          <path d={RIBBON} fill={c.paper} stroke={c.ink} strokeWidth={edge.ribbonInk} />
-        </g>
-      ) : null}
       {words ? (
         <g>
+          <path data-part="ribbon" d={RIBBON} fill={c.ribbon} stroke={c.ribbonEdge} strokeWidth={bold ? 4 : 3} strokeLinejoin="round" />
           <path id={ribbonId} d={RIBBON_TEXT_PATH} fill="none" />
-          {/* The curve is 142 units long and the ribbon's clear middle about 124, so the words are held to 124: spaced out
-              on the full crest, squeezed under 10% on the merch crest so its letters can be bigger. */}
+          {/* Held to the ribbon's clear middle whatever font loads. */}
           <text
             data-part="ribbon-words"
-            fill={c.ink}
+            fill={c.ribbonText}
             textAnchor="middle"
-            fontSize={merch ? 12.5 : 10.5}
+            fontSize={bold ? 14 : 12.5}
             fontWeight={800}
-            letterSpacing={merch ? 0 : 0.8}
-            textLength={124}
-            lengthAdjust={merch ? "spacingAndGlyphs" : "spacing"}
-            style={sans}
+            textLength={bold ? 134 : 128}
+            lengthAdjust="spacingAndGlyphs"
+            style={{ fontFamily: FONTS[fonts].sans }}
           >
             <textPath href={`#${ribbonId}`} startOffset="50%">
               {CREST.ribbon}
             </textPath>
           </text>
-          <polygon data-part="star" points={star(18, 210, merch ? 8 : 6.5)} fill={c.gold} />
-          <polygon data-part="star" points={star(182, 210, merch ? 8 : 6.5)} fill={c.gold} />
         </g>
       ) : null}
     </g>
   );
 }
 
-// The full crest with all its words.
+// The seal: the oak on white inside a green ring, with the name over the top and the motto round the bottom.
+// `uid` must be unique on the page (the words follow curves referred to by id).
+export function sealShapes({
+  uid = "gf-seal",
+  tone = "color",
+  fonts = "app",
+  section
+}: {
+  uid?: string;
+  tone?: CrestTone;
+  fonts?: CrestFonts;
+  /** creche / primary / secondary: GREENFIELD SCHOOL or GREENFIELD COLLEGE. Leave out for the whole school. */
+  section?: string | null;
+}) {
+  const mono = tone === "mono";
+  const accent = mono ? WHITE : GOLD;
+  const name = `${CREST.name[0]} ${crestWord(section)}`;
+  const top = `${uid}-top`;
+  const bottom = `${uid}-bottom`;
+  return (
+    <g>
+      <circle cx={110} cy={110} r={106} fill={GREEN} stroke={tone === "reverse" ? GOLD : "none"} strokeWidth={3} />
+      <circle cx={110} cy={110} r={101} fill="none" stroke={accent} strokeWidth={2.5} />
+      <circle cx={110} cy={110} r={70} fill={WHITE} stroke={mono ? GREEN : GOLD} strokeWidth={4} />
+      <path id={top} d="M30 110A80 80 0 0 1 190 110" fill="none" />
+      <path id={bottom} d="M17 110A93 93 0 0 0 203 110" fill="none" />
+      <text fill={WHITE} fontSize={17} fontWeight={700} textLength={name.length > 17 ? 226 : 214} lengthAdjust="spacingAndGlyphs" style={{ fontFamily: FONTS[fonts].serif }}>
+        <textPath href={`#${top}`} startOffset="50%" textAnchor="middle">
+          {name}
+        </textPath>
+      </text>
+      <text fill={WHITE} fontSize={11.5} fontWeight={700} textLength={168} lengthAdjust="spacingAndGlyphs" style={{ fontFamily: FONTS[fonts].sans }}>
+        <textPath href={`#${bottom}`} startOffset="50%" textAnchor="middle">
+          {CREST.ribbon}
+        </textPath>
+      </text>
+      <polygon points={star(21, 116, 4.6)} fill={accent} />
+      <polygon points={star(199, 116, 4.6)} fill={accent} />
+      <g transform="translate(110 113) scale(0.62) translate(-100 -126)">{lightOak(PAPER_INK[tone])}</g>
+    </g>
+  );
+}
+
+// Shield with the motto ribbon.
 export function Crest({
   className,
   title = "Greenfield crest",
   tone = "color",
-  detail = "full",
-  section
+  detail = "full"
 }: {
   className?: string;
   title?: string;
   tone?: CrestTone;
   detail?: CrestDetail;
-  /** The pupil's section (classes.level); leave out for the whole-school crest. */
-  section?: string | null;
 }) {
   const ribbonId = `gf-ribbon-${useId().replace(/:/g, "")}`;
   return (
-    <svg viewBox={CREST_VIEWBOX} className={className ?? "h-28 w-[100px]"} role="img" aria-label={title}>
-      {crestShapes({ words: true, treeY: CREST_TREE_Y[detail], ribbonId, tone, detail, section })}
+    <svg viewBox={CREST_VIEWBOX} className={className ?? "h-28 w-20"} role="img" aria-label={title}>
+      {crestShapes({ words: true, ribbonId, tone, detail })}
     </svg>
   );
 }
 
-// The crest without words or ribbon, for small sizes. `inverted` is kept for older callers: the white shield with its
-// gold edge reads on both light and dark green backgrounds, so it draws the same either way.
+// The round seal, for report cards, certificates and stamps. Pass the pupil's section (classes.level).
+export function Seal({ className, title, tone = "color", section }: { className?: string; title?: string; tone?: CrestTone; section?: string | null }) {
+  const uid = `gf-seal-${useId().replace(/:/g, "")}`;
+  return (
+    <svg viewBox={SEAL_VIEWBOX} className={className ?? "h-24 w-24"} role="img" aria-label={title ?? `${schoolName(section)} seal`}>
+      {sealShapes({ uid, tone, section })}
+    </svg>
+  );
+}
+
+// The shield without the ribbon, simplified for small sizes. `inverted` is kept for older callers: the gold-edged green
+// shield reads on both light and dark backgrounds, so it draws the same either way.
 export function LogoMark({ className, tone = "color" }: { className?: string; inverted?: boolean; tone?: CrestTone }) {
   return (
-    <svg viewBox={MARK_VIEWBOX} className={className ?? "h-10 w-9"} aria-hidden="true">
-      {crestShapes({ words: false, treeY: MARK_TREE_Y, tone })}
+    <svg viewBox={MARK_VIEWBOX} className={className ?? "h-10 w-8"} aria-hidden="true">
+      {crestShapes({ words: false, tone })}
     </svg>
   );
 }
@@ -320,7 +310,7 @@ export function Logo({
 }) {
   return (
     <span className={cn("gf-logo-hover inline-flex items-center gap-2.5", className)}>
-      <LogoMark className="h-10 w-9 shrink-0" />
+      <LogoMark className="h-10 w-8 shrink-0" />
       <span className="leading-none">
         <span className={cn("block font-display text-[1.15rem] font-semibold", inverted ? "text-white" : "text-brand-green")}>
           Greenfield
@@ -357,7 +347,7 @@ export function CrestLockup({
     <div className={cn("flex flex-col gap-3", align === "center" ? "items-center text-center" : "items-start")}>
       <Crest
         className={cn(
-          size === "md" ? "h-32 w-[114px] sm:h-36 sm:w-32" : "h-24 w-[86px]",
+          size === "md" ? "h-32 w-[91px] sm:h-36 sm:w-[103px]" : "h-24 w-[68px]",
           inverted && "drop-shadow-[0_12px_28px_rgba(0,0,0,0.35)]",
           animate && "gf-crest-anim"
         )}

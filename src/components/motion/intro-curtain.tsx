@@ -15,7 +15,7 @@ export function IntroCurtain() {
     <>
       <script dangerouslySetInnerHTML={{ __html: decide }} />
       <div className="gf-intro pointer-events-none fixed inset-0 z-[80] flex-col items-center justify-center gap-6 bg-brand-green-950" aria-hidden="true">
-        <Crest className="gf-crest-anim h-[13.5rem] w-48 drop-shadow-[0_18px_40px_rgba(0,0,0,0.35)] sm:h-[15.75rem] sm:w-56" title="" />
+        <Crest className="gf-crest-anim h-[13.5rem] w-[9.625rem] drop-shadow-[0_18px_40px_rgba(0,0,0,0.35)] sm:h-[15.75rem] sm:w-[11.25rem]" title="" />
         <div className="gf-intro-word text-center">
           <div className="font-display text-2xl font-semibold text-white sm:text-3xl">Greenfield School</div>
           <div className="mt-2 text-[11px] font-semibold uppercase tracking-[0.35em] text-brand-gold-300">Deep roots · Bright futures</div>

@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { Award as AwardIcon, HeartHandshake, Trophy } from "lucide-react";
-import { Crest, LogoMark, schoolName } from "@/components/ui/logo";
+import { LogoMark, Seal, schoolName } from "@/components/ui/logo";
 import { school } from "@/lib/school";
 import type { Award, AwardTier } from "@/lib/certificates";
 import type { ClassReport, StudentReport } from "@/lib/term-report";
@@ -63,10 +63,10 @@ export default function Certificate({
           <span className={cn(corner, "right-[1.6cqw] top-[1.6cqw] border-r-[0.3cqw] border-t-[0.3cqw]")} aria-hidden="true" />
           <span className={cn(corner, "bottom-[1.6cqw] left-[1.6cqw] border-b-[0.3cqw] border-l-[0.3cqw]")} aria-hidden="true" />
           <span className={cn(corner, "bottom-[1.6cqw] right-[1.6cqw] border-b-[0.3cqw] border-r-[0.3cqw]")} aria-hidden="true" />
-          <LogoMark className="pointer-events-none absolute left-1/2 top-1/2 h-[34cqw] w-[31cqw] -translate-x-1/2 -translate-y-1/2 opacity-[0.045]" />
+          <LogoMark className="pointer-events-none absolute left-1/2 top-1/2 h-[34cqw] w-[27cqw] -translate-x-1/2 -translate-y-1/2 opacity-[0.045]" />
 
           {/* School */}
-          <Crest className="relative h-[11.6cqw] w-[10.4cqw]" section={report.cls?.level} title={`${schoolName(report.cls?.level)} crest`} />
+          <Seal className="relative h-[11.6cqw] w-[11.6cqw]" section={report.cls?.level} />
           <div className="relative mt-[0.6cqw] font-display font-bold uppercase tracking-[0.18em] text-brand-green-900" style={cq(2.1)}>
             {schoolName(report.cls?.level)}
           </div>

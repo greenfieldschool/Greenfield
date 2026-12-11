@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { MARK_TREE_Y, MARK_VIEWBOX, crestShapes } from "@/components/ui/logo";
+import { MARK_VIEWBOX, crestShapes } from "@/components/ui/logo";
 
 // The picture shown when a link to the site is shared (WhatsApp, Facebook, X, iMessage): the crest on school green
 // with the name and the school line. Applies to every page that doesn't set its own.
@@ -22,8 +22,8 @@ export default function OpengraphImage() {
           color: "#FFFFFF"
         }}
       >
-        <svg width={240} height={325} viewBox={MARK_VIEWBOX}>
-          {crestShapes({ words: false, treeY: MARK_TREE_Y })}
+        <svg width={240} height={303} viewBox={MARK_VIEWBOX}>
+          {crestShapes({ words: false })}
         </svg>
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ fontSize: 30, letterSpacing: 8, color: "#EDC54C", textTransform: "uppercase" }}>Lekki, Lagos</div>

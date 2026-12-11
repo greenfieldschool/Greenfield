@@ -173,8 +173,9 @@ html.gf-intro-on .gf-intro {
 }
 
 /* The crest assembling itself (Crest / LogoMark with className "gf-crest-anim"; parts are tagged with data-part in
-   components/ui/logo.tsx): the gold edge draws, the field fills, the name and band appear, the sun rises and its rays
-   fan out, the oak grows from the hill, the ribbon unfurls and the stars land. About 1.4s; --cd delays the start.
+   components/ui/logo.tsx): the gold edge draws, the green field fills and its inner line appears, the ploughed rows
+   come up, the oak grows out of them, its light spreads, then the ribbon unfurls with the motto. About 1.3s; --cd
+   delays the start.
    Transform and opacity only (plus the edge's stroke), and nothing at all when motion is reduced. */
 @media (prefers-reduced-motion: no-preference) {
   .gf-crest-anim [data-part] {
@@ -189,6 +190,7 @@ html.gf-intro-on .gf-intro {
   .gf-crest-anim [data-part="field"] {
     animation: crest-fade 0.4s calc(var(--cd, 0s) + 0.3s) both;
   }
+  .gf-crest-anim [data-part="line"],
   .gf-crest-anim [data-part="words"],
   .gf-crest-anim [data-part="band"] {
     animation: crest-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--cd, 0s) + 0.45s) both;
@@ -199,7 +201,7 @@ html.gf-intro-on .gf-intro {
   }
   .gf-crest-anim [data-part="rays"] {
     transform-origin: 50% 100%;
-    animation: crest-fan 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--cd, 0s) + 0.65s) both;
+    animation: crest-grow 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--cd, 0s) + 0.95s) both;
   }
   .gf-crest-anim [data-part="hill"] {
     animation: crest-fade 0.35s calc(var(--cd, 0s) + 0.55s) both;
@@ -223,7 +225,7 @@ html.gf-intro-on .gf-intro {
     animation-delay: calc(var(--cd, 0s) + 1.2s);
   }
 
-  /* Small mark in a nav: the sun rays turn a little when the home link is hovered or focused. */
+  /* Small mark in a nav: the oak's light spreads a little when the home link is hovered or focused. */
   .gf-logo-hover [data-part="rays"] {
     transform-box: fill-box;
     transform-origin: 50% 100%;
@@ -231,11 +233,11 @@ html.gf-intro-on .gf-intro {
   }
   .gf-logo-hover:hover [data-part="rays"],
   .gf-logo-hover:focus-visible [data-part="rays"] {
-    transform: rotate(9deg);
+    transform: translateY(-4%) scale(1.1);
   }
 }
 /* Loading screen (components/motion/crest-loader.tsx): fades in after 250ms so quick page changes don't flash it,
-   then a gold light runs round the shield, the sun's rays breathe and a gold bar slides. Loops stop when motion is
+   then a gold light runs round the shield, the oak's rays of light breathe and a gold bar slides. Loops stop when motion is
    reduced; the shield and the word "Loading" stay. */
 .gf-crest-loader {
   animation: fade-up 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) 0.25s both;

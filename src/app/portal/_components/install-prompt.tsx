@@ -76,7 +76,7 @@ export function InstallPrompt() {
       </button>
       <div className="flex items-start gap-3 pr-8">
         <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-green-950">
-          <LogoMark className="h-8 w-7" />
+          <LogoMark className="h-8 w-[25px]" />
         </span>
         <div className="min-w-0">
           <div className="font-semibold text-slate-900">Add Greenfield to your home screen</div>

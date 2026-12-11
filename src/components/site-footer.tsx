@@ -68,7 +68,7 @@ export function SiteFooter() {
         <div className="mt-14 grid gap-10 md:grid-cols-2 lg:grid-cols-12">
           <div className="lg:col-span-4">
             <div className="flex items-center gap-4">
-              <Crest className="h-28 w-[100px] shrink-0 drop-shadow-[0_10px_24px_rgba(0,0,0,0.3)]" />
+              <Crest className="h-28 w-20 shrink-0 drop-shadow-[0_10px_24px_rgba(0,0,0,0.3)]" />
               <div className="leading-tight">
                 <div className="font-display text-2xl font-semibold text-white">Greenfield</div>
                 <div className="mt-1 text-[0.65rem] font-semibold uppercase tracking-[0.24em] text-brand-gold-300">School · Lekki, Lagos</div>

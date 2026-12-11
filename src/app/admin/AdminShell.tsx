@@ -415,7 +415,7 @@ export default function AdminShell({ userEmail, role, unreadMessages = 0, spendi
         {/* Brand */}
         <div className={cn("flex h-16 shrink-0 items-center gap-3 px-5", compact && "justify-center px-0")}>
           <Link href="/admin" className="gf-logo-hover flex items-center gap-2.5" aria-label="Greenfield staff dashboard">
-            <LogoMark className="h-9 w-8 shrink-0" />
+            <LogoMark className="h-9 w-7 shrink-0" />
             {!compact ? (
               <span className="leading-none">
                 <span className="block font-display text-[1.05rem] font-semibold text-white">Greenfield</span>

@@ -2,39 +2,49 @@
 
 Give this page and the right file to any printer, embroiderer, sign maker or uniform supplier.
 
+## The crest
+
+**The light oak** (approved December 2026): a golden oak that gives off light, rising from an open, ploughed field,
+on a green shield with a gold edge, with the motto **Knowledge is Light** on the ribbon. The school's name is never
+inside the shield: it goes beside the crest, or round the seal.
+
 ## Files
 
 Download from the live site (vector SVG, transparent background, opens in Illustrator, CorelDRAW, Inkscape, Canva):
 
 | File | Use it for |
 |---|---|
-| `greenfieldschool.ng/brand/greenfield-crest.svg` | Certificates, letterheads, signs, banners, white or light fabric (full crest 75mm wide or more) |
-| `greenfieldschool.ng/brand/greenfield-crest-dark.svg` | Embroidery and print on green, navy or black polos, jackets, bags |
-| `greenfieldschool.ng/brand/greenfield-crest-mono.svg` | Rubber stamps, engraving, one-colour screen print, photocopied letters |
+| `greenfieldschool.ng/brand/greenfield-crest.svg` | **Crest** (shield with ribbon): letterheads, signs, banners, prospectus, blazer badges, white or light fabric |
+| `greenfieldschool.ng/brand/greenfield-crest-dark.svg` | Crest on green, navy or black polos, jackets, bags |
+| `greenfieldschool.ng/brand/greenfield-crest-mono.svg` | Crest in one colour: rubber stamps, engraving, one-colour screen print, photocopies |
 | `greenfieldschool.ng/brand/greenfield-crest-merch.svg` | **Merch crest**: small embroidery and print on light fabric (polo chests and caps from 60mm), mugs, notebooks |
 | `greenfieldschool.ng/brand/greenfield-crest-merch-dark.svg` | Merch crest on green, navy or black polos, caps and bags (from 60mm) |
 | `greenfieldschool.ng/brand/greenfield-crest-merch-mono.svg` | Merch crest in one thread or one ink: heat transfer, vinyl, small stamps |
-| `greenfieldschool.ng/brand/greenfield-college-crest.svg` | **Secondary section ("GREENFIELD COLLEGE")**: same uses as the full crest |
-| `greenfieldschool.ng/brand/greenfield-college-crest-dark.svg` | Secondary section, on green, navy or black fabric |
-| `greenfieldschool.ng/brand/greenfield-college-crest-mono.svg` | Secondary section, one colour |
-| `greenfieldschool.ng/brand/greenfield-college-crest-merch.svg` | Secondary section merch crest, light fabric (from 60mm) |
-| `greenfieldschool.ng/brand/greenfield-college-crest-merch-dark.svg` | Secondary section merch crest, dark fabric (from 60mm) |
-| `greenfieldschool.ng/brand/greenfield-college-crest-merch-mono.svg` | Secondary section merch crest, one thread or one ink |
-| `greenfieldschool.ng/brand/greenfield-mark.svg` | Very small spots: pens, badges, ID cards, sleeves, social media profile pictures, embroidery under 60mm |
-| `greenfieldschool.ng/brand/greenfield-mark-dark.svg` | Small spots on dark fabric: caps, sleeves, lanyards |
-| `greenfieldschool.ng/brand/greenfield-mark-mono.svg` | Small stamps, embossing, laser engraving |
+| `greenfieldschool.ng/brand/greenfield-seal.svg` | **Seal** ("GREENFIELD SCHOOL" round the ring): certificates, report cards, official letters, medals |
+| `greenfieldschool.ng/brand/greenfield-seal-dark.svg` | Seal on green, navy or black |
+| `greenfieldschool.ng/brand/greenfield-seal-mono.svg` | Seal in one colour: official rubber stamps, embossing, engraving |
+| `greenfieldschool.ng/brand/greenfield-college-seal.svg` | **Secondary section seal ("GREENFIELD COLLEGE")**: secondary certificates and report cards |
+| `greenfieldschool.ng/brand/greenfield-college-seal-dark.svg` | Secondary section seal on green, navy or black |
+| `greenfieldschool.ng/brand/greenfield-college-seal-mono.svg` | Secondary section seal in one colour |
+| `greenfieldschool.ng/brand/greenfield-mark.svg` | **Shield only** (simplified): pens, badges, ID cards, sleeves, social media profile pictures, embroidery under 60mm |
+| `greenfieldschool.ng/brand/greenfield-mark-dark.svg` | Shield only, on dark fabric: caps, sleeves, lanyards |
+| `greenfieldschool.ng/brand/greenfield-mark-mono.svg` | Shield only, one colour: small stamps, embossing, laser engraving |
 
-**Which crest:** "GREENFIELD SCHOOL" is the whole school's crest (signs, letterheads, the website, creche and
-primary uniforms). "GREENFIELD COLLEGE" is for the secondary section only (secondary uniforms, certificates and
-report cards). The shield on its own has no words, so it is the same for everyone.
+**Which version:** the crest with ribbon is the everyday mark (website, signs, letterheads, uniforms). The seal carries
+the name and is for official documents: "GREENFIELD SCHOOL" for the whole school, creche and primary, "GREENFIELD
+COLLEGE" for the secondary section. The shield only is for small spots and has no words, so it is the same for everyone.
 
-**Merch crest** is the same crest simplified for small sizes: the motto words are left off (the green band stays),
-the name and "Knowledge is Light" are bigger, the sun has 7 bold rays instead of 11, and the edges are heavier. Use it
-whenever the crest will be smaller than 75mm on fabric; above that, use the full crest.
+**Merch crest** is the same crest made bolder for small sizes: thicker edge, field rows and branches, longer rays and
+bigger ribbon words. Use it whenever the crest will be smaller than 75mm on fabric; above that, use the crest.
 
-**Fonts:** the words use **Fraunces Bold** (GREENFIELD SCHOOL / COLLEGE) and **Plus Jakarta Sans** (motto, ribbon), both free
-from Google Fonts. Ask the printer to install them or to **convert text to outlines** before production; otherwise
-their software will swap in a different font.
+**Shield only** drops the branches, keeps three rays and two field rows, so it still reads as a 16-pixel browser icon.
+
+**Fonts:** the words use **Fraunces Bold** (GREENFIELD SCHOOL / COLLEGE round the seal) and **Plus Jakarta Sans**
+(Knowledge is Light), both free from Google Fonts. Ask the printer to install them or to **convert text to outlines**
+before production; otherwise their software will swap in a different font.
+
+**Draft artwork:** these files are the approved design as drawn for the website. Before a large uniform or sign
+order, ask for an embroidered sample at 60mm and 75mm and a photocopied report card, and check them.
 
 ## Colours
 
@@ -57,12 +67,13 @@ screen colours always look brighter than ink or thread.
 
 | Version | Print | Embroidery |
 |---|---|---|
-| Full crest (with motto) | 40mm wide | 75mm wide (blazer pocket, polo chest: 75–90mm) |
-| Merch crest | 30mm wide | 60mm wide (polo chest, cap front: 60–75mm) |
-| Shield only | 10mm wide | 20mm wide (cap front: 50–60mm) |
+| Crest (with ribbon) | 30mm wide | 75mm wide (blazer pocket, polo chest: 75–90mm) |
+| Merch crest | 25mm wide | 60mm wide (polo chest, cap front: 60–75mm) |
+| Seal | 25mm across | 60mm across |
+| Shield only | 8mm wide | 20mm wide (cap front: 50–60mm) |
 
-Below these sizes the words and the gold lines can't be printed or stitched cleanly. Go down a step: full crest →
-merch crest → shield only.
+Below these sizes the ribbon words, the branches and the thin inner line can't be printed or stitched cleanly. Go down
+a step: crest → merch crest → shield only.
 
 ## Space and placement
 
@@ -76,5 +87,6 @@ merch crest → shield only.
 - Don't stretch or squash it (always scale both ways together).
 - Don't recolour it, add outlines, shadows, glows or gradients.
 - Don't put the colour crest on a busy photo or a mid-tone fabric (use the one-colour or dark-fabric file).
-- Don't retype the words or redraw the tree; always use the files above.
-- Don't crop off the ribbon or stars of the full crest; use the shield-only file instead.
+- Don't retype the words or redraw the oak; always use the files above.
+- Don't put the school's name inside the shield; set it beside the crest, or use the seal.
+- Don't crop off the ribbon of the crest; use the shield-only file instead.
