@@ -86,8 +86,9 @@ export const MARK_VIEWBOX = "16 8 168 212";
 export const MARK_RATIO = 212 / 168;
 export const SEAL_VIEWBOX = "0 0 220 220";
 
-// A shield with a flat top and a pointed base.
-export const SHIELD = "M24 16H176V104C176 158 144 192 100 212C56 192 24 158 24 104Z";
+// A shield with a flat top and a pointed base. The path starts at the top centre, so the animation can draw the gold
+// edge outwards from there down both sides (see .gf-crest-anim [data-part="edge"]).
+export const SHIELD = "M100 16H176V104C176 158 144 192 100 212C56 192 24 158 24 104V16Z";
 // The picture sits inside the shield's thin inner line, scaled to 88% round the shield's middle.
 const INSET = "translate(100 112) scale(0.88) translate(-100 -112)";
 const RIBBON = "M22 206Q100 226 178 206V228Q100 248 22 228Z";
@@ -116,17 +117,16 @@ function oak(cx: number, cy: number, rx: number, ry: number, lobes: number, lobe
   }
   return d + "Z";
 }
-// Rays of light round the top of the crown: tapered wedges a fixed gap outside its edge (strong, not hairlines).
+// Rays of light round the top of the crown: tapered wedges a fixed gap outside its edge (strong, not hairlines). One
+// path per ray, each with its distance from the middle ray (`order`), so the animation can light them centre-out.
 function halo(cx: number, cy: number, rx: number, ry: number, gap: number, len: number, degs: number[], half: number) {
-  const out: string[] = [];
-  for (const deg of degs) {
+  return degs.map((deg) => {
     const a = (deg * Math.PI) / 180;
     const w = (half * Math.PI) / 180;
     const edge = (rx * ry) / Math.sqrt((ry * Math.cos(a)) ** 2 + (rx * Math.sin(a)) ** 2);
     const p = (r: number, ang: number) => `${f(cx + r * Math.cos(ang))} ${f(cy + r * Math.sin(ang))}`;
-    out.push(`M${p(edge + gap, a)}L${p(edge + gap + len, a - w)}L${p(edge + gap + len, a + w)}Z`);
-  }
-  return out.join("");
+    return { d: `M${p(edge + gap, a)}L${p(edge + gap + len, a - w)}L${p(edge + gap + len, a + w)}Z`, order: Math.round(Math.abs(deg + 90) / 30) };
+  });
 }
 
 // The light oak, drawn in a 200-wide box (crown centred on 100, 92). `small` drops the branches, keeps three rays and
@@ -142,21 +142,21 @@ function lightOak(ink: OakInk, { small = false, bold = false }: { small?: boolea
       : "M82 174C90 171 95 166 96 157C97 147 97.2 137 97 124H103C102.8 137 103 147 104 157C105 166 110 171 118 174Z";
   return (
     <g>
-      {/* The field: open ground, ploughed into rows. */}
-      <path data-part="hill" d={rows} fill="none" stroke={ink.accent} strokeWidth={small ? 7 : bold ? 5.5 : 4.5} strokeLinecap="round" />
+      {/* The field: open ground, ploughed into rows (drawn left to right, row by row, in the animation). */}
+      <path data-part="hill" d={rows} pathLength={1} fill="none" stroke={ink.accent} strokeWidth={small ? 7 : bold ? 5.5 : 4.5} strokeLinecap="round" />
       {/* The light the oak gives off. */}
-      <path
-        data-part="rays"
-        d={halo(100, 92, 46, 34, 9, small ? 18 : bold ? 16 : 15, small ? [-145, -90, -35] : [-150, -120, -90, -60, -30], small ? 9 : bold ? 7 : 6)}
-        fill={ink.accent}
-      />
-      {/* The tree: gold crown with its branches, and the trunk rising out of the field with its roots spread. */}
-      <g data-part="tree">
+      <g data-part="rays" fill={ink.accent}>
+        {halo(100, 92, 46, 34, 9, small ? 18 : bold ? 16 : 15, small ? [-145, -90, -35] : [-150, -120, -90, -60, -30], small ? 9 : bold ? 7 : 6).map((r) => (
+          <path key={r.d} data-ray={r.order} d={r.d} />
+        ))}
+      </g>
+      {/* The tree: the trunk rising out of the field with its roots spread, then the gold crown with its branches. */}
+      <path data-part="trunk" d={trunk} fill={ink.trunk} />
+      <g data-part="crown">
         <path d={oak(100, 92, 46, 34, small ? 9 : 13, small ? 18 : 13)} fill={ink.crown} />
         {small ? null : (
           <path d="M100 126V96M100 116L84 101M100 111L116 96" fill="none" stroke={ink.branch} strokeWidth={bold ? 5.2 : 4.2} strokeLinecap="round" />
         )}
-        <path d={trunk} fill={ink.trunk} />
       </g>
     </g>
   );

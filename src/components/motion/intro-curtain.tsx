@@ -6,9 +6,9 @@ import { IntroRelease } from "./intro-release";
 const decide = `try{if(location.pathname==="/"&&!sessionStorage.getItem("gf-intro")&&!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documentElement.classList.add("gf-intro-on");sessionStorage.setItem("gf-intro","1")}}catch(e){}`;
 
 /**
- * First visit to the home page: the school crest assembles itself on deep green (edge, field, name, sun, oak, ribbon,
- * stars: .gf-crest-anim in globals.css) with the school line under it, then the curtain lifts to the hero (about 2.5
- * seconds, CSS only). Hidden from screen readers; it never blocks the page (it ends on its own even if scripts fail).
+ * First visit to the home page: the school crest assembles itself on deep green (edge, field rows, trunk, crown, rays
+ * of light, ribbon: .gf-crest-anim in globals.css) with the school line under it, holds for a moment, then the curtain
+ * lifts to the hero at 2s (about 2.75 seconds in all, CSS only). Hidden from screen readers; it never blocks the page (it ends on its own even if scripts fail).
  */
 export function IntroCurtain() {
   return (

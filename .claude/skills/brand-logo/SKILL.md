@@ -39,7 +39,7 @@ ui-ux-design; for certificate/report card content, results-and-reports.
 ## Which version goes where (keep to this)
 | Place | Version | Motion |
 |---|---|---|
-| Home page intro, first visit per session (`motion/intro-curtain.tsx`) | `Crest`, large, on deep green | `gf-crest-anim`: the crest assembles itself (~1.3s), curtain lifts at 1.75s |
+| Home page intro, first visit per session (`motion/intro-curtain.tsx`) | `Crest`, large, on deep green | `gf-crest-anim`: the crest assembles itself (~1.7s), holds, curtain lifts at 2s (hero waits 2.35s, `IntroRelease` 4.15s) |
 | Staff, portal and conductor logins (`admin/login/ui.tsx`, `portal/_components/portal-ui.tsx` `LoginFrame`, `conductor/login/ui.tsx`) | `CrestLockup` (crest + area name) | `gf-crest-anim` on each visit; never delays the form |
 | Site header, menu drawer, portal nav, other small headers | `Logo` (`LogoMark` + "Greenfield" + subtitle) | `gf-logo-hover`: the rays of light spread a little on hover/focus |
 | Admin sidebar (`AdminShell`) | `LogoMark` + text | `gf-logo-hover` |
@@ -52,17 +52,24 @@ ui-ux-design; for certificate/report card content, results-and-reports.
 | Merchandise, print | files from `/brand/*.svg`, see `docs/brand.md` | — |
 
 ## Animation
-- `.gf-crest-anim` in `globals.css` animates the parts tagged `data-part` in `crestShapes`: edge (gold rim draws),
-  field, line (inner white line), hill (the field rows), tree (crown, branches and trunk sprout from the ground), rays
-  (light spreads from the crown), ribbon, ribbon-words. Transform and opacity only (plus the edge's stroke dash),
-  inside `prefers-reduced-motion: no-preference`. `--cd` shifts the start. Old rules for sun/words/band/star stay
-  harmless for the `before.tsx` preview.
-- Keep `data-part` names stable; they are the animation's hooks. Elements with a `transform` attribute can't take a
-  CSS transform, so `data-part` goes on children inside the `INSET` group.
+- `.gf-crest-anim` in `globals.css` tells the crest's story in ~1.7s: the gold edge draws from the top centre down both
+  sides (`SHIELD` starts at the top centre; `crest-draw-both` grows a dash centred on the path's start), the field
+  fills and its inner line appears, the rows are ploughed left to right (`hill`, one path with `pathLength` 1), the
+  trunk rises, the crown blooms with a small overshoot, the rays of light come on from the middle out (`data-ray` =
+  distance from the middle ray: 0, 1, 2), then the ribbon unfurls and the motto appears. Transform, opacity and stroke
+  dashes only, inside `prefers-reduced-motion: no-preference`, so reduced motion shows the finished crest at once.
+  `--cd` shifts the start.
+- The rays group keeps `data-part="rays"` for the nav hover (light spreads a little) and the loader (rays breathe);
+  each ray has `data-ray` for the assembly. Rules for sun/words/band/star/tree stay for the `before.tsx` preview.
+- Keep `data-part` / `data-ray` names stable; they are the animation's hooks. Elements with a `transform` attribute
+  can't take a CSS transform, so they go on children inside the `INSET` group.
+- Anything that follows the crest (the home page curtain, the hero) must wait for its last part; the curtain lifted
+  at 1.75s once, before the last rays, so the finished crest was never seen.
 - One big crest animation per screen at most; small marks only get the hover touch.
-- Testing in the built-in browser: when the pane is hidden the animation clock stops at 0 and everything looks
-  invisible; show the pane. `document.getAnimations().forEach(a => a.finish())` throws on the loader's infinite loops:
-  finish only finite ones.
+- Check the motion as a film strip: clone a `Crest` into a row of copies with `gf-crest-anim`, pause each copy's
+  animations (`svg.getAnimations({ subtree: true })`) and set `currentTime` to 100, 250 … 1600ms. When the pane is
+  hidden the animation clock stops at 0. `document.getAnimations().forEach(a => a.finish())` throws on the loader's
+  infinite loops: finish only finite ones.
 
 ## Rules
 - One drawing. Never paste a second copy of the crest paths into another file; import from `logo.tsx`.

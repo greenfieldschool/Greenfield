@@ -160,10 +160,10 @@ html.gf-cursor iframe {
 }
 html.gf-intro-on .gf-intro {
   display: flex;
-  animation: intro-lift 0.75s cubic-bezier(0.76, 0, 0.24, 1) 1.75s forwards;
+  animation: intro-lift 0.75s cubic-bezier(0.76, 0, 0.24, 1) 2s forwards;
 }
 .gf-intro .gf-intro-word {
-  animation: fade-up 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 1.1s both;
+  animation: fade-up 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 1.25s both;
 }
 @keyframes intro-lift {
   to {
@@ -173,56 +173,72 @@ html.gf-intro-on .gf-intro {
 }
 
 /* The crest assembling itself (Crest / LogoMark with className "gf-crest-anim"; parts are tagged with data-part in
-   components/ui/logo.tsx): the gold edge draws, the green field fills and its inner line appears, the ploughed rows
-   come up, the oak grows out of them, its light spreads, then the ribbon unfurls with the motto. About 1.3s; --cd
-   delays the start.
-   Transform and opacity only (plus the edge's stroke), and nothing at all when motion is reduced. */
+   components/ui/logo.tsx), telling the crest's story in about 1.5s: the gold edge draws from the top centre down both
+   sides to the point, the green field fills, the ground is ploughed row by row, the trunk rises out of it, the crown
+   blooms, its light shines out ray by ray from the middle, and the ribbon unfurls with the motto. --cd delays the
+   start. Transform, opacity and stroke dashes only, and nothing at all when motion is reduced (the finished crest). */
 @media (prefers-reduced-motion: no-preference) {
-  .gf-crest-anim [data-part] {
+  .gf-crest-anim [data-part],
+  .gf-crest-anim [data-ray] {
     transform-box: fill-box;
     animation-fill-mode: both;
     animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
   }
+  /* The shield path starts at the top centre: a dash centred on the start grows both ways round to the point. */
   .gf-crest-anim [data-part="edge"] {
-    stroke-dasharray: 1;
-    animation: crest-draw 0.75s cubic-bezier(0.6, 0, 0.2, 1) var(--cd, 0s) both;
+    animation: crest-draw-both 0.7s cubic-bezier(0.55, 0, 0.25, 1) var(--cd, 0s) both;
   }
   .gf-crest-anim [data-part="field"] {
-    animation: crest-fade 0.4s calc(var(--cd, 0s) + 0.3s) both;
+    animation: crest-fade 0.45s calc(var(--cd, 0s) + 0.25s) both;
   }
   .gf-crest-anim [data-part="line"],
   .gf-crest-anim [data-part="words"],
   .gf-crest-anim [data-part="band"] {
-    animation: crest-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--cd, 0s) + 0.45s) both;
+    animation: crest-fade 0.35s calc(var(--cd, 0s) + 0.55s) both;
   }
+  /* The field rows are one path (pathLength 1): drawn left to right, row after row, like a plough. */
+  .gf-crest-anim [data-part="hill"] {
+    stroke-dasharray: 1;
+    animation: crest-draw 0.5s cubic-bezier(0.45, 0, 0.35, 1) calc(var(--cd, 0s) + 0.5s) both;
+  }
+  .gf-crest-anim [data-part="trunk"] {
+    transform-origin: 50% 100%;
+    animation: crest-rise-up 0.4s cubic-bezier(0.25, 0.8, 0.3, 1) calc(var(--cd, 0s) + 0.75s) both;
+  }
+  .gf-crest-anim [data-part="crown"] {
+    transform-origin: 50% 90%;
+    animation: crest-bloom 0.55s cubic-bezier(0.3, 1.35, 0.5, 1) calc(var(--cd, 0s) + 0.9s) both;
+  }
+  /* Light: the middle ray first, then each pair further out. */
+  .gf-crest-anim [data-ray] {
+    transform-origin: 50% 50%;
+    animation: crest-shine 0.4s cubic-bezier(0.3, 1.4, 0.5, 1) calc(var(--cd, 0s) + 1.12s) both;
+  }
+  .gf-crest-anim [data-ray="1"] {
+    animation-delay: calc(var(--cd, 0s) + 1.2s);
+  }
+  .gf-crest-anim [data-ray="2"] {
+    animation-delay: calc(var(--cd, 0s) + 1.28s);
+  }
+  .gf-crest-anim [data-part="ribbon"] {
+    transform-origin: 50% 50%;
+    animation: crest-unfurl 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--cd, 0s) + 1.05s) both;
+  }
+  .gf-crest-anim [data-part="ribbon-words"] {
+    animation: crest-fade 0.35s calc(var(--cd, 0s) + 1.3s) both;
+  }
+  /* Parts of the previous crest, kept for the before/after preview (design-preview/logo/before.tsx). */
   .gf-crest-anim [data-part="sun"] {
     transform-origin: 50% 100%;
     animation: crest-grow 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--cd, 0s) + 0.55s) both;
-  }
-  .gf-crest-anim [data-part="rays"] {
-    transform-origin: 50% 100%;
-    animation: crest-grow 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--cd, 0s) + 0.95s) both;
-  }
-  .gf-crest-anim [data-part="hill"] {
-    animation: crest-fade 0.35s calc(var(--cd, 0s) + 0.55s) both;
   }
   .gf-crest-anim [data-part="tree"] {
     transform-origin: 50% 100%;
     animation: crest-sprout 0.65s cubic-bezier(0.3, 1.4, 0.5, 1) calc(var(--cd, 0s) + 0.65s) both;
   }
-  .gf-crest-anim [data-part="ribbon"] {
-    transform-origin: 50% 50%;
-    animation: crest-unfurl 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--cd, 0s) + 0.85s) both;
-  }
-  .gf-crest-anim [data-part="ribbon-words"] {
-    animation: crest-fade 0.35s calc(var(--cd, 0s) + 1.05s) both;
-  }
   .gf-crest-anim [data-part="star"] {
     transform-origin: 50% 50%;
     animation: crest-star 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) calc(var(--cd, 0s) + 1.1s) both;
-  }
-  .gf-crest-anim [data-part="star"]:last-of-type {
-    animation-delay: calc(var(--cd, 0s) + 1.2s);
   }
 
   /* Small mark in a nav: the oak's light spreads a little when the home link is hovered or focused. */
@@ -318,6 +334,40 @@ html.gf-intro-on .gf-intro {
     stroke-dashoffset: 0;
   }
 }
+@keyframes crest-draw-both {
+  from {
+    stroke-dasharray: 0 1;
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dasharray: 1 0;
+    stroke-dashoffset: 0.5;
+  }
+}
+@keyframes crest-rise-up {
+  from {
+    opacity: 0;
+    transform: scaleY(0.1);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes crest-bloom {
+  from {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes crest-shine {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
 @keyframes crest-fade {
   from {
     opacity: 0;
@@ -364,7 +414,7 @@ html.gf-intro-on .gf-intro {
 html.gf-intro-on .gf-word > span,
 html.gf-intro-on .gf-rise,
 html.gf-intro-on .gf-draw path {
-  animation-delay: calc(var(--d, 0ms) + 2100ms);
+  animation-delay: calc(var(--d, 0ms) + 2350ms);
 }
 
 /* Headline words rise out of a mask one after another (TextReveal). The delay comes from --d. */
