@@ -212,6 +212,23 @@ export default async function AdminReportCardsPage({
         <ViewOnlyReports report={report} params={params} />
       ) : (
         <>
+          {report.unlistedSubjects?.length ? (
+            <Alert tone="warning" title="Some scores aren't on these report cards">
+              {report.unlistedSubjects.map((u) => `${u.name} (${u.scores} score${u.scores === 1 ? "" : "s"})`).join(", ")}{" "}
+              {report.unlistedSubjects.length === 1 ? "has" : "have"} scores this term but{" "}
+              {report.unlistedSubjects.length === 1 ? "isn't" : "aren't"} one of {report.cls.name}&apos;s subjects, so{" "}
+              {report.unlistedSubjects.length === 1 ? "it is" : "they are"} left off the report cards. If the class does take{" "}
+              {report.unlistedSubjects.length === 1 ? "it" : "them"}, add {report.unlistedSubjects.length === 1 ? "it" : "them"} on{" "}
+              {isAdmin ? (
+                <Link className="font-semibold underline" href={`/admin/academics/class-subjects?class_id=${report.cls.id}`}>
+                  Class subjects
+                </Link>
+              ) : (
+                "Class subjects (ask an admin)"
+              )}
+              .
+            </Alert>
+          ) : null}
           <div className="grid gap-6 lg:grid-cols-3">
             <Card className="lg:col-span-2">
               <CardHeader

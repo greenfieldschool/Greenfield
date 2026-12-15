@@ -47,7 +47,11 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     role === "admin" ||
     role === "teacher" ||
     role === "front_desk" ||
-    role === "nurse";
+    role === "nurse" ||
+    // Support staff (clerk, security, cleaner) use a small part of the dashboard: see src/lib/route-access.ts.
+    role === "clerk" ||
+    role === "security" ||
+    role === "cleaner";
 
   if (!isStaff) {
     redirect("/admin/logout?next=/admin/login?unauthorized=1");

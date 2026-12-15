@@ -1,10 +1,12 @@
 // Account roles and who may give them. The database enforces the same rules in public.role_change_problem()
 // (docs/migrations/20261111_lock_role_changes.sql); keep the two in step. See the role-management skill.
 
-export const ROLES = ["super_admin", "admin", "teacher", "front_desk", "nurse", "parent", "student"] as const;
+export const ROLES = ["super_admin", "admin", "teacher", "front_desk", "nurse", "clerk", "security", "cleaner", "parent", "student"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const STAFF_ROLES: readonly Role[] = ["super_admin", "admin", "teacher", "front_desk", "nurse"];
+export const STAFF_ROLES: readonly Role[] = ["super_admin", "admin", "teacher", "front_desk", "nurse", "clerk", "security", "cleaner"];
+/** Support staff (20261215): sign in and out, their own attendance, policies, Learn Centre, profile. Nothing else. */
+export const SUPPORT_ROLES: readonly Role[] = ["clerk", "security", "cleaner"];
 /** Roles only a super admin may give or take away. */
 export const TOP_ROLES: readonly Role[] = ["super_admin", "admin"];
 
@@ -14,6 +16,9 @@ export const ROLE_LABELS: Record<Role, string> = {
   teacher: "Teacher",
   front_desk: "Front Desk",
   nurse: "Nurse",
+  clerk: "Clerk",
+  security: "Security",
+  cleaner: "Cleaner",
   parent: "Parent",
   student: "Learner"
 };

@@ -8,7 +8,7 @@ import UrlToast from "@/components/url-toast";
 import { PolicyExcerpt } from "@/components/policies/policy-view";
 import { LEARN } from "@/lib/learn-guides";
 import { HOURS_GROUP_LABEL, ROLE_LABEL, lagosToday, loadAttendanceData, settingTimeLabel, type HoursGroup, type StaffSite } from "@/lib/staff-attendance";
-import { saveSettings, saveSite, setPerson } from "../actions";
+import { saveGroupHours, saveSettings, saveSite, setPerson } from "../actions";
 import { MissingUpdate, StaffAttendanceTabs } from "../tabs";
 import { BuildingLocation } from "./building-location";
 
@@ -62,12 +62,12 @@ export default async function StaffAttendanceSettingsPage() {
   const today = lagosToday();
   const data = await loadAttendanceData(supabase, today, today);
   const s = data.settings;
-  const timeField = (name: string, label: string, value: string | undefined, fallback: string) => (
+  const timeField = (name: string, label: string, value: string | undefined, fallback: string, idPrefix = "set") => (
     <div>
-      <label htmlFor={`set-${name}`} className="gf-label">
+      <label htmlFor={`${idPrefix}-${name}`} className="gf-label">
         {label}
       </label>
-      <input id={`set-${name}`} type="time" name={name} required defaultValue={hm(value, fallback)} className="gf-input" />
+      <input id={`${idPrefix}-${name}`} type="time" name={name} required defaultValue={hm(value, fallback)} className="gf-input" />
     </div>
   );
 
@@ -140,18 +140,38 @@ export default async function StaffAttendanceSettingsPage() {
                 {timeField("admin_close_friday", "Friday", s?.admin_close_friday, "15:00")}
               </fieldset>
             </div>
-            <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 text-sm text-slate-700">
-              <input type="checkbox" name="require_on_site" defaultChecked={Boolean(s?.require_on_site)} className="mt-0.5 h-4 w-4 rounded border-slate-300" />
-              <span>
-                <span className="font-semibold text-slate-900">Only accept sign-ins at school</span>
-                <span className="block text-slate-600">
-                  When this is off (recommended to start), a sign-in away from school or without a location is kept and flagged for you to check.
-                  When it is on, it is refused, so a member of staff whose phone can&apos;t find its location can&apos;t sign in until an admin adds it.
-                </span>
-              </span>
-            </label>
+            <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+              <span className="font-semibold text-slate-900">Sign-ins only inside the compound.</span> A sign-in or sign-out away from school, or
+              without a location, is refused. If someone&apos;s phone can&apos;t find its location, record their time with &quot;Correct this
+              day&quot; on the Day register (a reason is required). Make sure the building and distance above cover the whole compound, gate
+              included, but not the street outside.
+            </p>
             <SubmitButton pendingText="Saving…">Save times</SubmitButton>
           </form>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title="Cleaners and security" description="They keep their own hours. A change applies from the next sign-in; past days keep their times." />
+        <CardBody className="grid gap-4 sm:grid-cols-2">
+          {(
+            [
+              { group: "cleaner", title: "Cleaners", arrive: s?.cleaner_arrive, close: s?.cleaner_close, friday: s?.cleaner_close_friday, d: ["06:45", "17:00", "17:00"] },
+              { group: "security", title: "Security", arrive: s?.security_arrive, close: s?.security_close, friday: s?.security_close_friday, d: ["06:30", "18:00", "18:00"] }
+            ] as const
+          ).map((g) => (
+            <form key={g.group} action={saveGroupHours} className="space-y-3 rounded-xl border border-slate-200 p-3">
+              <input type="hidden" name="return_to" value={HERE} />
+              <input type="hidden" name="group" value={g.group} />
+              <div className="text-sm font-semibold text-slate-900">{g.title}</div>
+              {timeField("arrive", "Arrive by", g.arrive, g.d[0], g.group)}
+              {timeField("close", "Close, Monday to Thursday", g.close, g.d[1], g.group)}
+              {timeField("close_friday", "Close, Friday", g.friday, g.d[2], g.group)}
+              <SubmitButton variant="secondary" size="sm" pendingText="Saving…">
+                Save {g.title.toLowerCase()} times
+              </SubmitButton>
+            </form>
+          ))}
         </CardBody>
       </Card>
 
@@ -160,7 +180,7 @@ export default async function StaffAttendanceSettingsPage() {
       <Card>
         <CardHeader
           title="Who signs in"
-          description="Each person's closing time follows their group. Teachers start as teaching staff and everyone else as admin staff; super admin accounts don't sign in unless you switch them on."
+          description="Each person's times follow their group. Teachers start as teaching staff, cleaners as cleaners, security as security and everyone else (clerks included) as admin staff; super admin accounts don't sign in unless you switch them on."
         />
         <ul className="divide-y divide-slate-100">
           {data.people.map((p) => (

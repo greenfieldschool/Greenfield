@@ -44,7 +44,13 @@ below in step. New pages for one role: admin-portal-page.
 ## The rules
 1. Only super admins and admins change roles. Nobody changes their own role.
 2. Only a super admin gives or removes `super_admin` / `admin`.
-3. An admin gives only teacher, front_desk, nurse, parent, student, and only to people who are not admins.
+3. An admin gives any role except `super_admin` / `admin` (teacher, front_desk, nurse, clerk, security, cleaner,
+   parent, student), and only to people who are not admins. `role_change_problem` has no list of roles: a new role
+   is givable by admins as soon as the enum has it.
+3a. Support staff (clerk, security, cleaner, 15 Dec 2026) are deliberately outside `is_staff()` and `staffRoles`.
+   They get `is_any_staff()` (staff attendance only), `supportRoles` / `supportPrefixes` in `route-access.ts`, the
+   `support: true` menu items, a simple dashboard and only their guides in the Learn Centre. Giving them more
+   (e.g. a clerk who records payments) is a decision for the user, not a default.
 4. The last super admin can't be demoted or have their profile deleted.
 5. Everyone else may edit only their own `full_name` and `profile_photo_url` (not `role`, `email`, `id`, `created_at`).
 

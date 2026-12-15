@@ -8,7 +8,7 @@ import { buttonClasses } from "@/components/ui/button";
 type Option = { id: string; label: string };
 
 // Class / subject / term picker for the result sheet. The subject list follows the chosen class:
-// only the class's assigned subjects are offered, or every subject when none have been assigned yet.
+// only the class's assigned subjects are offered (never every subject in the school).
 export default function SheetPicker({
   action,
   classes,
@@ -31,9 +31,9 @@ export default function SheetPicker({
   const [classId, setClassId] = useState(defaultClassId);
   const [subjectId, setSubjectId] = useState(defaultSubjectId);
 
+  // Only the chosen class's own subjects (never the whole school's list).
   const assignedIds = classId ? subjectIdsByClass[classId] ?? [] : [];
-  const usesAssigned = assignedIds.length > 0;
-  const subjectOptions = usesAssigned ? subjects.filter((s) => assignedIds.includes(s.id)) : subjects;
+  const subjectOptions = subjects.filter((s) => assignedIds.includes(s.id));
 
   return (
     <form action={action} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]">
@@ -50,7 +50,7 @@ export default function SheetPicker({
             const next = e.target.value;
             setClassId(next);
             const nextAssigned = subjectIdsByClass[next] ?? [];
-            if (nextAssigned.length && !nextAssigned.includes(subjectId)) setSubjectId("");
+            if (!nextAssigned.includes(subjectId)) setSubjectId("");
           }}
           required
         >
@@ -74,15 +74,17 @@ export default function SheetPicker({
           onChange={(e) => setSubjectId(e.target.value)}
           required
         >
-          <option value="">{classId ? `Select subject (${subjectOptions.length})` : "Select subject"}</option>
+          <option value="">{classId ? (subjectOptions.length ? `Select subject (${subjectOptions.length})` : "No subjects yet") : "Choose a class first"}</option>
           {subjectOptions.map((s) => (
             <option key={s.id} value={s.id}>
               {s.label}
             </option>
           ))}
         </select>
-        {classId && !usesAssigned ? (
-          <p className="gf-hint text-brand-gold-800">No subjects assigned to this class yet, so all subjects are listed.</p>
+        {classId && !subjectOptions.length ? (
+          <p className="gf-hint text-brand-gold-800">
+            No subjects for you in this class yet. An admin adds a class&apos;s subjects on Class subjects.
+          </p>
         ) : null}
       </div>
       <div>

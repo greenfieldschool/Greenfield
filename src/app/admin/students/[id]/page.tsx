@@ -67,7 +67,7 @@ function toastUrl(studentId: string, message: string, type: "success" | "error" 
 
 const NO_DB = "Database is not configured — nothing was saved";
 
-const STAFF_ROLES = ["super_admin", "admin", "teacher", "front_desk", "nurse"];
+const STAFF_ROLES = ["super_admin", "admin", "teacher", "front_desk", "nurse", "clerk", "security", "cleaner"];
 
 // Server-side guard for actions any staff member may take on a student (mirrors middleware).
 async function isStaffUser(supabase: NonNullable<ReturnType<typeof getSupabaseServerClient>>) {

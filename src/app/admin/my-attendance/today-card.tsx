@@ -24,7 +24,9 @@ export function TodayCard({ t, returnTo, compact = false, isAdmin = false }: { t
   }
   const d = t.day;
   const v = d ? judgeDay(d, t.today) : null;
-  const requireOnSite = Boolean(t.settings?.require_on_site);
+  // Since 15 Dec 2026 staff can only sign in and out inside the school compound (school policy), so there is never a
+  // "without location" button. The database refuses it too (staff_sign).
+  const requireOnSite = true;
 
   let headline: string;
   let badge: { tone: "green" | "gold" | "red" | "slate" | "blue"; text: string } | null = null;

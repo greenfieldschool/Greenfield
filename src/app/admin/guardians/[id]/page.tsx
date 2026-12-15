@@ -728,7 +728,7 @@ export default async function AdminGuardianDetailPage({
   );
 }
 
-const STAFF_ROLES = new Set(["super_admin", "admin", "teacher", "front_desk", "nurse"]);
+const STAFF_ROLES = new Set(["super_admin", "admin", "teacher", "front_desk", "nurse", "clerk", "security", "cleaner"]);
 
 function guardianToast(guardianId: string, message: string, type: "error" | "success" = "error") {
   return `/admin/guardians/${guardianId}?toast=${encodeURIComponent(message)}&toast_type=${type}`;

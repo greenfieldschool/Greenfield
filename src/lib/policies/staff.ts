@@ -7,9 +7,11 @@ export const staffPolicy: PolicyDoc = {
   key: "staff",
   title: "Staff Policy",
   readers: "Every member of staff at Greenfield School",
-  version: "2026/27",
-  approvedBy: "School management",
-  approvedOn: "2026-11-24",
+  // December 2026: cleaners' and security's hours, clerks on admin hours, signing in only inside the compound.
+  // Not approved yet: set approvedBy / approvedOn when school management approves it.
+  version: "2026/27 (December update)",
+  approvedBy: null,
+  approvedOn: null,
   reviewBy: "2027-08-31",
   parts: [
     {
@@ -85,15 +87,21 @@ export const staffPolicy: PolicyDoc = {
           id: "hours",
           title: "Starting and closing times",
           blocks: [
-            { kind: "text", text: "All staff resume on or before 7:15 am, Monday to Friday." },
+            { kind: "text", text: "Staff resume and close at these times, Monday to Friday. Cleaners and security start earlier, so the school is clean and open before learners arrive." },
             {
               kind: "table",
-              head: ["Staff", "Close Monday to Thursday", "Close Friday"],
+              head: ["Staff", "Resume by", "Close Monday to Thursday", "Close Friday"],
               rows: [
-                ["Teaching staff", "3:30 pm", "1:30 pm"],
-                ["Staff on duty", "4:00 pm", "2:00 pm"],
-                ["Admin staff", "5:00 pm", "3:00 pm"]
+                ["Teaching staff", "7:15 am", "3:30 pm", "1:30 pm"],
+                ["Staff on duty", "7:15 am", "4:00 pm", "2:00 pm"],
+                ["Admin staff and clerks", "7:15 am", "5:00 pm", "3:00 pm"],
+                ["Cleaners", "6:45 am", "5:00 pm", "5:00 pm"],
+                ["Security", "6:30 am", "6:00 pm", "6:00 pm"]
               ]
+            },
+            {
+              kind: "text",
+              text: "Every member of staff signs in on arrival and signs out on leaving, on the staff dashboard, from inside the school compound. A sign-in or sign-out from outside the compound is not accepted. If a phone can't find its location, an admin records the time, with the reason."
             }
           ]
         },

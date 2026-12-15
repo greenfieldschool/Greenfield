@@ -105,7 +105,9 @@ assume you can click through the real app; see the preview techniques in the ski
 
 ## Roles and access
 
-- `profiles.role`: `super_admin`, `admin`, `teacher`, `front_desk`, `nurse`, `parent`, `student`.
+- `profiles.role`: `super_admin`, `admin`, `teacher`, `front_desk`, `nurse`, `clerk`, `security`, `cleaner`, `parent`,
+  `student`. Clerk, security and cleaner are support staff: only signing in and out, policies, the Learn Centre and
+  their profile (`supportPrefixes` in `route-access.ts`, `is_any_staff()` in SQL); they are not in `is_staff()`.
 - Parents are linked through `guardian_user_links` (user → guardian) and `student_guardians` (guardian → pupils).
 - Teachers: class teacher (`teacher_class_assignments`) or subject teacher (`teacher_subject_assignments`). Use
   `getTeacherAccess()` / `canTeach()` in pages; the database enforces the same rules with `teacher_teaches()`,

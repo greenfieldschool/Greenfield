@@ -26,7 +26,19 @@ type SubjectRow = {
   level: string | null;
   active: boolean;
   created_at: string;
+  /** school (creche & primary) | college | both. Arrives with 20261215c. */
+  section?: string | null;
 };
+
+const SECTIONS = [
+  { value: "school", label: "Creche & primary" },
+  { value: "college", label: "College" },
+  { value: "both", label: "Both" }
+] as const;
+function readSection(formData: FormData) {
+  const v = String(formData.get("section") ?? "").trim();
+  return SECTIONS.some((x) => x.value === v) ? v : null;
+}
 
 type UsageRow = {
   subject_id: string;
@@ -60,10 +72,12 @@ async function createSubject(formData: FormData) {
   const supabase = getSupabaseServerClient();
   if (!supabase) back("Database is not configured", "error");
 
+  const section = readSection(formData);
   const { error } = await supabase.from("subjects").insert({
     name,
     level: levelRaw.length ? levelRaw : null,
-    active
+    active,
+    ...(section ? { section } : {})
   });
 
   if (error) back(error.code === "23505" ? DUPLICATE_MESSAGE : error.message, "error");
@@ -84,7 +98,7 @@ async function updateSubject(formData: FormData) {
 
   const { error } = await supabase
     .from("subjects")
-    .update({ name, level: levelRaw.length ? levelRaw : null })
+    .update({ name, level: levelRaw.length ? levelRaw : null, ...(readSection(formData) ? { section: readSection(formData) } : {}) })
     .eq("id", id);
 
   if (error) back(error.code === "23505" ? DUPLICATE_MESSAGE : error.message, "error");
@@ -176,7 +190,7 @@ export default async function AdminSubjectsPage({
   const query = typeof sp.q === "string" ? sp.q.trim() : "";
 
   const [{ data }, { data: usageData }] = await Promise.all([
-    supabase.from("subjects").select("id, name, level, active, created_at").order("name"),
+    supabase.from("subjects").select("*").order("name"),
     supabase.from("subject_usage").select("subject_id, assessment_count, score_count, test_count, class_count")
   ]);
   const subjects = (data ?? []) as SubjectRow[];
@@ -348,6 +362,15 @@ export default async function AdminSubjectsPage({
                   ))}
                 </select>
               </Field>
+              <Field label="Section" htmlFor="new-subject-section" hint="Which classes can take it">
+                <select id="new-subject-section" className="gf-select" name="section" defaultValue="both">
+                  {SECTIONS.map((x) => (
+                    <option key={x.value} value={x.value}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               <label className="flex items-center gap-2 text-sm font-medium text-slate-700 sm:col-span-2">
                 <input className="gf-checkbox" name="active" type="checkbox" defaultChecked />
                 Active
@@ -458,6 +481,15 @@ export default async function AdminSubjectsPage({
                         </option>
                       ))}
                     </select>
+                    {"section" in s ? (
+                      <select className={cn(smallInputClass, "w-40 pr-8")} name="section" defaultValue={s.section ?? "both"} aria-label="Section">
+                        {SECTIONS.map((x) => (
+                          <option key={x.value} value={x.value}>
+                            {x.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
                     <SubmitButton variant="ghost" size="sm" pendingText="Saving…" showSpinner={false}>
                       Save
                     </SubmitButton>

@@ -6,6 +6,9 @@ import UrlToast from "@/components/url-toast";
 import { absenceOn, judgeDay, lagosMinutes, loadAttendanceData, loadMyToday, makeSchoolDayCheck, timeMinutes } from "@/lib/staff-attendance";
 import DashboardView, { type DashboardData } from "./DashboardView";
 import { TodayCard } from "./my-attendance/today-card";
+import { isSupportRole } from "@/lib/route-access";
+import SupportDashboard from "./support-dashboard";
+
 
 type SessionRow = {
   id: string;
@@ -39,6 +42,12 @@ export default async function AdminHomePage() {
 
   const { data: profile } = await supabase.from("profiles").select("role, full_name").eq("id", user.id).maybeSingle();
   const isAdmin = profile?.role === "super_admin" || profile?.role === "admin";
+
+  // Support staff (clerk, security, cleaner): their own sign-in and a few links, nothing about learners or money.
+  if (isSupportRole(String(profile?.role ?? ""))) {
+    const myToday = await loadMyToday(supabase, user.id, String(profile?.role));
+    return <SupportDashboard name={String(profile?.full_name ?? "")} myToday={myToday} />;
+  }
   const today = lagosToday();
   const nowIso = new Date().toISOString();
   const monthStartIso = lagosStartOfDayIso(`${today.slice(0, 7)}-01`) ?? nowIso;

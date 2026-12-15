@@ -123,11 +123,30 @@ export async function saveSettings(f: FormData) {
     p_duty_close_friday: str(f, "duty_close_friday"),
     p_admin_close: str(f, "admin_close"),
     p_admin_close_friday: str(f, "admin_close_friday"),
-    p_require_on_site: f.get("require_on_site") === "on"
+    // Compound-only is school policy, not a setting (15 Dec 2026): always on.
+    p_require_on_site: true
   });
   if (error) back(path, attendanceErrorMessage(error.message), "error");
   refresh();
   back(path, "Times saved. They apply from the next sign-in; past days keep the times they had.");
+}
+
+/** Cleaners' and security's own arrival and closing times (20261215b). */
+export async function saveGroupHours(f: FormData) {
+  const path = backTo(f);
+  const group = str(f, "group");
+  if (group !== "cleaner" && group !== "security") back(path, "Choose cleaners or security.", "error");
+  for (const k of ["arrive", "close", "close_friday"]) if (!isTime(str(f, k))) back(path, "Fill in every time.", "error");
+  const supabase = client(path);
+  const { error } = await supabase.rpc("staff_attendance_save_group_hours", {
+    p_group: group,
+    p_arrive: str(f, "arrive"),
+    p_close: str(f, "close"),
+    p_close_friday: str(f, "close_friday")
+  });
+  if (error) back(path, attendanceErrorMessage(error.message), "error");
+  refresh();
+  back(path, `${group === "cleaner" ? "Cleaners'" : "Security's"} times saved. They apply from the next sign-in.`);
 }
 
 export async function saveSite(f: FormData) {

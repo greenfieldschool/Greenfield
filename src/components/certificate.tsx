@@ -5,6 +5,7 @@ import { school } from "@/lib/school";
 import type { Award, AwardTier } from "@/lib/certificates";
 import type { ClassReport, StudentReport } from "@/lib/term-report";
 import { NO_SIGNATURES, type ResultSignatures } from "@/lib/signatures";
+import PreviewWatermark from "@/components/preview-watermark";
 import { cn } from "@/lib/cn";
 
 // A printable certificate of achievement: A4 landscape, one per page. Every size is in cqw (a share of the
@@ -32,6 +33,7 @@ export default function Certificate({
   award,
   issuedOn,
   signatures = NO_SIGNATURES,
+  preview = false,
   className
 }: {
   report: ClassReport;
@@ -41,6 +43,8 @@ export default function Certificate({
   issuedOn: string | null;
   /** Signatures given on Sign results for the class teacher and head lines (lib/signatures.ts). */
   signatures?: ResultSignatures;
+  /** Shows a signature that hasn't been given yet (Preview on Sign results): marked across the page. */
+  preview?: boolean;
   className?: string;
 }) {
   const s = student.student;
@@ -56,6 +60,7 @@ export default function Certificate({
       aria-label={`${award.heading}: ${name}, ${award.title}`}
     >
       <div className="gf-certificate-sheet relative aspect-[297/210] bg-[#FFFDF6] p-[2.2cqw] text-slate-900">
+        {preview ? <PreviewWatermark /> : null}
         {/* Frame: green double rule, gold inner rule and gold corners. */}
         <div className="relative flex h-full flex-col items-center border-[0.45cqw] border-double border-brand-green-800 px-[5cqw] pb-[2.4cqw] pt-[2.6cqw] text-center">
           <div className="pointer-events-none absolute inset-[0.9cqw] border border-brand-gold-400" aria-hidden="true" />

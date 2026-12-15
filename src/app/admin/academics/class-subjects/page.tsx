@@ -16,7 +16,13 @@ import { cn } from "@/lib/cn";
 import { LEARN } from "@/lib/learn-guides";
 
 type ClassRow = { id: string; level: string; name: string };
-type SubjectRow = { id: string; name: string; level: string | null; active: boolean };
+type SubjectRow = { id: string; name: string; level: string | null; active: boolean; section?: string | null };
+
+// A class's section: secondary classes are the college; creche and primary classes are the school.
+function classSection(level: string | null | undefined) {
+  return level === "secondary" ? "college" : "school";
+}
+const SECTION_LABEL: Record<string, string> = { school: "Creche & primary", college: "College", both: "Both" };
 type AssignmentRow = { class_id: string; subject_id: string };
 
 // Server actions live at module level so they cannot accidentally capture values from the page render.
@@ -142,7 +148,8 @@ export default async function AdminClassSubjectsPage({
 
   const [{ data: classes }, { data: subjects }, { data: assignments, error: assignmentsError }] = await Promise.all([
     supabase.from("classes").select("id, level, name").eq("active", true).order("level").order("name"),
-    supabase.from("subjects").select("id, name, level, active").order("name"),
+    // section arrives with 20261215c; before that every subject counts as "both".
+    supabase.from("subjects").select("*").order("name"),
     supabase.from("class_subjects").select("class_id, subject_id")
   ]);
 
@@ -161,9 +168,12 @@ export default async function AdminClassSubjectsPage({
   const assigned = new Set(assignmentRows.filter((a) => a.class_id === classId).map((a) => a.subject_id));
   // Inactive subjects are only listed if the class still has them, so they can be unticked.
   const selectable = subjectRows.filter((s) => s.active || assigned.has(s.id));
-  // Subjects tied to a different level than the class are listed last.
-  const forLevel = selectable.filter((s) => !cls || !s.level || s.level === cls.level);
-  const otherLevel = selectable.filter((s) => cls && s.level && s.level !== cls.level);
+  // Only subjects of the class's own section (or for both) can be given to it. Ones from the other section that the
+  // class still has are shown apart so they can be taken off (15 Dec 2026).
+  const sect = classSection(cls?.level);
+  const fits = (sub: SubjectRow) => !sub.section || sub.section === "both" || sub.section === sect;
+  const forLevel = selectable.filter((sub) => fits(sub));
+  const otherLevel = selectable.filter((sub) => !fits(sub) && assigned.has(sub.id));
 
   const subjectCheckbox = (s: SubjectRow) => (
     <label
@@ -172,7 +182,7 @@ export default async function AdminClassSubjectsPage({
     >
       <input className="gf-checkbox" type="checkbox" name="subject_id" value={s.id} defaultChecked={assigned.has(s.id)} />
       <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{s.name}</span>
-      {s.level ? <span className="text-xs text-slate-500">{s.level}</span> : null}
+      {s.section && s.section !== "both" ? <span className="text-xs text-slate-500">{SECTION_LABEL[s.section] ?? s.section}</span> : null}
       {!s.active ? <Badge tone="gold">inactive</Badge> : null}
     </label>
   );
@@ -264,7 +274,11 @@ export default async function AdminClassSubjectsPage({
                       <div className="grid gap-2 sm:grid-cols-2">{forLevel.map(subjectCheckbox)}</div>
                       {otherLevel.length ? (
                         <div>
-                          <div className="text-xs font-medium text-slate-500">Subjects set to another level</div>
+                          <Alert tone="warning" title="From the other section">
+                            {sect === "college"
+                              ? "These are creche and primary subjects. Untick them and save: a college class can't keep them."
+                              : "These are college subjects. Untick them and save: a creche or primary class can't keep them."}
+                          </Alert>
                           <div className="mt-2 grid gap-2 sm:grid-cols-2">{otherLevel.map(subjectCheckbox)}</div>
                         </div>
                       ) : null}

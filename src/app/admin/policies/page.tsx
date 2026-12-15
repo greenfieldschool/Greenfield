@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { Lightbulb } from "lucide-react";
-import { staffRoles } from "@/lib/route-access";
+import { isSupportRole, staffRoles } from "@/lib/route-access";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/ui/page-header";
 import { LinkTabs } from "@/components/ui/tabs";
@@ -34,7 +34,7 @@ export default async function AdminPoliciesPage({
   if (!user) return null;
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
   const role = (profile?.role as string | null | undefined) ?? null;
-  if (!(staffRoles as readonly string[]).includes(role ?? "")) redirect("/portal/policies");
+  if (!(staffRoles as readonly string[]).includes(role ?? "") && !isSupportRole(role)) redirect("/portal/policies");
   const isAdmin = role === "admin" || role === "super_admin";
 
   const tab: Tab = raw === "families" ? "families" : raw === "suggestions" && isAdmin ? "suggestions" : "staff";

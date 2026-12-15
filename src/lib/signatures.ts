@@ -89,3 +89,69 @@ export async function loadSigningStatus(client: SupabaseClient, report: ClassRep
     head: { signed: toSig(rows.find((r) => r.line === "head")), name: headId ? (nameOf.get(headId) ?? "Staff") : null }
   };
 }
+
+// ---------- Preview before signing ----------
+
+export type PreviewLine = "class_teacher" | "head";
+export type SignaturePreview =
+  | { state: "showing"; line: PreviewLine }
+  /** No signature saved on My profile yet. */
+  | { state: "no-saved"; line: PreviewLine }
+  /** The signed-in person isn't on that line for this class. */
+  | { state: "not-yours"; line: PreviewLine }
+  /** The line is already signed: the real signature shows, no preview needed. */
+  | { state: "already-signed"; line: PreviewLine };
+
+export function previewLineOf(v: string | undefined): PreviewLine | null {
+  return v === "class_teacher" || v === "head" ? v : null;
+}
+
+/**
+ * For "Preview with my signature": puts the signed-in person's saved signature on their line, unsigned, so they can see
+ * the finished report cards and certificates before signing. Read with the person's own client (their signature is
+ * private to them). Nothing is saved; the page marks every copy "Preview · not signed" and offers no Print button.
+ */
+export async function withPreviewSignature(
+  supabase: SupabaseClient,
+  report: ClassReport,
+  sigs: ResultSignatures,
+  line: PreviewLine
+): Promise<{ sigs: ResultSignatures; preview: SignaturePreview }> {
+  if (line === "class_teacher" ? sigs.classTeacher : sigs.head) return { sigs, preview: { state: "already-signed", line } };
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+  if (!user) return { sigs, preview: { state: "not-yours", line } };
+  const [onLine, saved] = await Promise.all([
+    line === "class_teacher"
+      ? supabase.from("teacher_class_assignments").select("teacher_id").eq("class_id", report.cls.id).eq("teacher_id", user.id).eq("active", true).limit(1)
+      : supabase.from("result_signatories").select("user_id").eq("class_id", report.cls.id).eq("user_id", user.id).limit(1),
+    supabase.from("staff_signatures").select("signature, signed_name").eq("user_id", user.id).maybeSingle()
+  ]);
+  if (!(onLine.data ?? []).length) return { sigs, preview: { state: "not-yours", line } };
+  const mine = saved.data as { signature: string; signed_name: string } | null;
+  if (!mine?.signature) return { sigs, preview: { state: "no-saved", line } };
+  const sig: Signature = { image: mine.signature, name: mine.signed_name, signedAt: new Date().toISOString() };
+  return {
+    sigs: line === "class_teacher" ? { ...sigs, classTeacher: sig } : { ...sigs, head: sig },
+    preview: { state: "showing", line }
+  };
+}
+
+/** What to tell the person about their preview, in words (the watermark says it on the page). */
+export function previewMessage(p: SignaturePreview, headTitle: string): { tone: "info" | "warning"; text: string } {
+  const role = p.line === "class_teacher" ? "Class Teacher" : headTitle;
+  switch (p.state) {
+    case "showing":
+      return {
+        tone: "info",
+        text: `Preview: your saved signature is shown on the ${role}'s line so you can check how the finished copies will look. You haven't signed yet. Every copy is marked "Preview · not signed" and can't be printed from here. When you're happy, go back to Sign results and sign.`
+      };
+    case "no-saved":
+      return { tone: "warning", text: "You haven't saved a signature yet. Save it on My profile → Your signature, then open the preview again." };
+    case "not-yours":
+      return { tone: "warning", text: `You can only preview your own signature, on a class whose ${role}'s line you sign.` };
+    case "already-signed":
+      return { tone: "info", text: `The ${role}'s line is already signed, so these are the finished copies.` };
+  }
+}

@@ -144,6 +144,16 @@ description: Use for anything about academic results, result sheet columns, welf
   are server components; never pass `report` to a client component.
 
 ## Rules
+- **Subjects belong to a section** (`subjects.section`: `school` = creche & primary, `college` = secondary, `both`).
+  `class_subjects` refuses a subject from the other section, and a subject's section can't change while a class in
+  the other section takes it (20261215c). A class works only with its assigned subjects: Result sheet, Single
+  learner results and report cards list only `class_subjects` (no fallback to "all subjects"), and
+  `ensure_result_sheet` refuses an unassigned subject. Report cards warn (`unlistedSubjects`) when a subject with
+  scores isn't on the class's list. Correcting a class's list is a data step the user approves first.
+- **Preview before signing.** `?preview=class_teacher|head` on the report card print page and Certificates puts the
+  signed-in person's saved signature on their line (`withPreviewSignature` in `src/lib/signatures.ts`) only if they
+  are on that line and it isn't signed. Every copy carries `PreviewWatermark` ("Preview · not signed", prints too)
+  and there is no Print button. Nothing is saved. Never let a preview print without the mark.
 - Never write scores, ratings or columns around the locks, and never write to `result_audit_log` from the app.
   Trusted bypasses use `set_config('app.result_lock_bypass', 'merge' | 'correction', true)` inside definer functions only.
 - Save only changed cells (`orig:` hidden inputs) on every grid.

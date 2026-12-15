@@ -150,18 +150,7 @@ export default async function PupilResultsPage({
     let subjects = ((offered ?? []) as unknown as Array<{ subject_id: string; subjects: { id: string; name: string } | { id: string; name: string }[] | null }>)
       .map((r) => (Array.isArray(r.subjects) ? r.subjects[0] : r.subjects))
       .filter((x): x is { id: string; name: string } => Boolean(x));
-    // No subjects assigned to the class yet: use the subjects that already have a sheet this term.
-    if (!subjects.length) {
-      const { data: sheetSubjects } = await supabase
-        .from("academic_assessments")
-        .select("subject_id")
-        .eq("class_id", cls.id)
-        .eq("academic_term_id", termIdOrActive)
-        .eq("on_result_sheet", true);
-      const ids = Array.from(new Set(((sheetSubjects ?? []) as Array<{ subject_id: string }>).map((r) => r.subject_id)));
-      const { data: named } = ids.length ? await supabase.from("subjects").select("id, name").in("id", ids) : { data: [] };
-      subjects = (named ?? []) as Array<{ id: string; name: string }>;
-    }
+    // Only the class's own subjects (15 Dec 2026): no list yet means nothing to show.
     subjects = subjects.filter((x) => canTeach(access, cls.id, x.id)).sort((a, b) => a.name.localeCompare(b.name));
 
     // Open each subject's sheet with its standard columns if it doesn't exist yet.

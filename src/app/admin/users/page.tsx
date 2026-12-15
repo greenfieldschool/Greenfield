@@ -700,7 +700,7 @@ export default async function AdminUsersPage({
     revalidatePath("/admin/users");
   }
 
-  const staffCount = profiles.filter((p) => ["super_admin", "admin", "teacher", "front_desk", "nurse"].includes(p.role)).length;
+  const staffCount = profiles.filter((p) => ["super_admin", "admin", "teacher", "front_desk", "nurse", "clerk", "security", "cleaner"].includes(p.role)).length;
   const parentCount = profiles.filter((p) => p.role === "parent").length;
   const studentCount = profiles.filter((p) => p.role === "student").length;
 

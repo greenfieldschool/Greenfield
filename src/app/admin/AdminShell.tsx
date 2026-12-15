@@ -66,6 +66,7 @@ import {
 } from "lucide-react";
 import { LogoMark } from "@/components/ui/logo";
 import { cn } from "@/lib/cn";
+import { isSupportRole } from "@/lib/route-access";
 
 type NavItem = {
   href: string;
@@ -79,6 +80,8 @@ type NavItem = {
   chatOnly?: boolean;
   /** Admins plus only these roles (pages also check, and RLS decides what they see). */
   roles?: string[];
+  /** Shown to support staff (clerk, security, cleaner); they see nothing else. Mirrors supportPrefixes in route-access. */
+  support?: boolean;
 };
 
 type NavGroup = {
@@ -106,11 +109,11 @@ const NAV: NavGroup[] = [
     key: "overview",
     label: "Overview",
     items: [
-      { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
-      { href: "/admin/my-attendance", label: "Sign in / out", icon: MapPinCheck },
+      { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true, support: true },
+      { href: "/admin/my-attendance", label: "Sign in / out", icon: MapPinCheck, support: true },
       { href: "/admin/messages", label: "Messages", icon: MessagesSquare, chatOnly: true },
       { href: "/admin/spending", label: "Spending requests", icon: HandCoins },
-      { href: "/admin/policies", label: "School policies", icon: ScrollText }
+      { href: "/admin/policies", label: "School policies", icon: ScrollText, support: true }
     ]
   },
   {
@@ -324,6 +327,12 @@ function roleLabel(role: string | null) {
       return "Front desk";
     case "nurse":
       return "Nurse";
+    case "clerk":
+      return "Clerk";
+    case "security":
+      return "Security";
+    case "cleaner":
+      return "Cleaner";
     default:
       return "Staff";
   }
@@ -360,6 +369,7 @@ export default function AdminShell({ userEmail, role, unreadMessages = 0, spendi
           ...g,
           items: g.items.filter(
             (i) =>
+              (!isSupportRole(role) || i.support) &&
               (isAdmin || !i.adminOnly) && (!i.chatOnly || isAdmin || role === "teacher" || role === "front_desk") && (!i.roles || isAdmin || i.roles.includes(role ?? ""))
           )
         }))

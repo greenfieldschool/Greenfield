@@ -565,11 +565,13 @@ export default async function AdminResultSheetPage({
     (subjectIdsByClass[row.class_id] ??= []).push(row.subject_id);
   }
   if (isTeacher) {
-    // The teacher's own subjects replace the class list; "all" (empty list) keeps the class's own rules.
+    // A teacher sees the subjects they teach in the class, and only those the class takes (15 Dec 2026: a
+    // subject assignment for a subject the class doesn't take no longer shows). "all" = the class's whole list.
     for (const c of classRows) {
       const mine = access.subjectsByClass[c.id];
       if (mine === "all") continue;
-      subjectIdsByClass[c.id] = mine ?? [];
+      const offered = subjectIdsByClass[c.id] ?? [];
+      subjectIdsByClass[c.id] = (mine ?? []).filter((id) => offered.includes(id));
     }
   }
   const classSubjectIds = subjectIdsByClass[classId] ?? [];
@@ -818,9 +820,16 @@ export default async function AdminResultSheetPage({
               </div>
             </div>
           ) : null}
-          {/* For teachers the list is their own subjects; the "can't set up" message below covers that case. */}
-          {ready && !isTeacher && classSubjectIds.length > 0 && !classSubjectIds.includes(subjectId) ? (
-            <Alert tone="warning">{subject?.name ?? "This subject"} is not assigned to this class.</Alert>
+          {ready && !classSubjectIds.includes(subjectId) ? (
+            <Alert tone="warning">
+              {subject?.name ?? "This subject"} isn&apos;t one of {cls ? cls.name : "this class"}&apos;s subjects, so it won&apos;t appear on
+              report cards.{" "}
+              {isTeacher ? "Ask an admin to check the class's subjects." : (
+                <Link className="gf-link" href={`/admin/academics/class-subjects?class_id=${classId}`}>
+                  Check the class&apos;s subjects
+                </Link>
+              )}
+            </Alert>
           ) : null}
           {isTeacher && !classRows.length ? (
             <Alert tone="warning">No classes are assigned to your account yet. Ask an admin to assign you to at least one class.</Alert>

@@ -16,6 +16,8 @@ import { cn } from "@/lib/cn";
 import { LEARN, type LearnGuide } from "@/lib/learn-guides";
 import { Badge } from "@/components/ui/badge";
 import { LearnSearch } from "./learn-search";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isSupportRole } from "@/lib/route-access";
 
 type Guide = {
   id: LearnGuide;
@@ -31,8 +33,13 @@ type Category = { title: string; icon: LucideIcon; tone: Tone; guides: Guide[] }
 
 // Guides for staff. Each has an id from LEARN, and the page it is about passes the same id to its PageHeader,
 // which shows "How this works" linking straight here (#id). Update the guide when the workflow changes.
-export default function AdminLearnCentrePage() {
-  const categories: Category[] = [
+export default async function AdminLearnCentrePage() {
+  // Support staff (clerk, security, cleaner) only use signing in and out, so they only see the guides they need.
+  const supabase = getSupabaseServerClient();
+  const user = supabase ? (await supabase.auth.getUser()).data.user : null;
+  const role = user && supabase ? ((await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle()).data?.role as string | undefined) : undefined;
+  const support = isSupportRole(role);
+  const allCategories: Category[] = [
     {
       title: "Learners, Parents & Staff",
       icon: GraduationCap,
@@ -214,9 +221,10 @@ export default function AdminLearnCentrePage() {
           adminOnly: true,
           steps: [
             "Super admin: everything an admin can do. Only a super admin can make someone an admin or super admin, or take that role away. The school always keeps at least one super admin: the last one can't be demoted.",
-            "Admin: the whole staff dashboard, including the sections only admins can open: Staff & users, Announcements, Finance, Settings, Subjects, Class subjects, Teacher assignments, Welfare criteria, Compulsory weeks, Message moderation and Job posts. Admins work on every class. They can give the roles Teacher, Front desk, Nurse, Parent and Learner, but can't change the role of an admin or super admin.",
+            "Admin: the whole staff dashboard, including the sections only admins can open: Staff & users, Announcements, Finance, Settings, Subjects, Class subjects, Teacher assignments, Welfare criteria, Compulsory weeks, Message moderation and Job posts. Admins work on every class. They can give the roles Teacher, Front desk, Nurse, Clerk, Security, Cleaner, Parent and Learner, but can't change the role of an admin or super admin.",
             "Teacher: the staff dashboard without the admin-only sections, and only for their own classes. A class teacher sees their whole class and all its subjects; a subject teacher sees only the subjects they are assigned in that class (set under Academics > Teacher assignments). Teachers can message the parents of their classes.",
             "Front desk and Nurse: the staff dashboard without the admin-only sections. They are not limited to particular classes: they can see every class's learners, attendance, welfare and health records. They can't open result sheets, report cards, correction requests or results history, and can't publish results: only admins and teachers work on results. Front desk can still read Published results. Neither can see exam questions, but both can run an exam room (unlock learners, add time). Front desk answers parents' messages to the school office (and sees no other messages); the nurse doesn't use Messages.",
+            "Clerk, Security and Cleaner: sign in to the staff dashboard only to sign in and out. They see their own sign-in card and record, the school policies, the Learn Centre and their profile, and nothing else: no learners, classes, results, messages or money. Cleaners and security have their own arrival and closing times (Staff attendance > School building & times); clerks keep admin staff hours.",
             "Parent: the parent portal only (/portal), for the children linked to them under Core > Guardians. Everyone who signs up on the website starts as a parent.",
             "Learner: the learner portal only, for their own record once their account is linked to them (Core > Learners, or 'Learner link' on Staff & users).",
             "Staff who open the portal are sent to the dashboard, and parents and learners can't open the dashboard. Exam conductors (/conductor) are open to staff and to accounts linked to a conductor.",
@@ -327,7 +335,8 @@ export default function AdminLearnCentrePage() {
           adminOnly: true,
           steps: [
             "Open Academics > Subjects (/admin/academics/subjects).",
-            "Add a new subject name (e.g. English Language) and tag it to a broad school section (creche, primary, secondary).",
+            "Add a new subject name (e.g. English Language). Choose its Section: 'Creche & primary' (for example Literacy, Numeracy, Verbal Reasoning), 'College' (for example Biology, Further Mathematics) or 'Both' (taught in both, for example Yoruba). The level is optional.",
+            "The section decides which classes can take the subject: a college subject can't be added to a primary class, and a creche & primary subject can't be added to a college class. To change a subject's section, first take it off the classes in the other section (Class subjects).",
             "Toggle 'Active' to enable selection across tests and class schedules.",
             "Only admins can add subjects. A subject with the same name and level as an existing one is rejected."
           ]
@@ -351,8 +360,9 @@ export default function AdminLearnCentrePage() {
           adminOnly: true,
           steps: [
             "Open Academics > Class subjects (/admin/academics/class-subjects) and pick a class.",
-            "Tick every subject the class takes and click 'Save subjects'. Use 'Copy subjects from another class' to start from a similar class.",
-            "The Result sheet then only offers that class's subjects, with quick links to switch between them.",
+            "Tick every subject the class takes and click 'Save subjects'. Only subjects for the class's section are listed (creche & primary or college, plus subjects for both). Use 'Copy subjects from another class' to start from a similar class.",
+            "If the class still has a subject from the other section (added before sections existed), it is listed under a warning: untick it and save.",
+            "The Result sheet, Single learner results and the report cards then show only that class's subjects. A class with no subjects ticked has no result sheets until you tick them. If a subject that isn't on the class's list already has scores, Report cards warns you and names it: add it back here if the class really takes it.",
             "Under 'Major subjects', choose the class's two main subjects (for example English and Mathematics) and click 'Save major subjects'. Teachers post a star of the week video for each of them every week."
           ]
         },
@@ -464,6 +474,7 @@ export default function AdminLearnCentrePage() {
             "Each section (Nursery & Primary, Junior Secondary, Senior Secondary) can give 1, 2 or 3 top places and turn each kind of certificate on or off: Settings > Results and certificates (admins).",
             "Use the tabs to print only one kind (e.g. Overall best for prize-giving day). Check the 'Who gets a certificate' list, then click Print. Each certificate prints on its own A4 landscape page.",
             "Signatures come from Result management > Sign results (see 'Signing results'). The Certificates page shows who has signed. A line nobody has signed is left blank to sign by hand.",
+            "Before signing, the person who signs can check the finished certificates with their signature in place: 'Preview certificates' on Sign results. Every copy is marked 'Preview · not signed' and there is no Print button.",
             "Print after signing and publishing: until then scores, places and awards can still change.",
             "Parents see their child's certificates on the portal under the report card ('View certificates') and can print them, once fees are paid."
           ]
@@ -475,10 +486,11 @@ export default function AdminLearnCentrePage() {
           steps: [
             "Save your signature once under My profile > Your signature (draw it, or upload a photo of it on white paper). It is reused every time you sign.",
             "Who signs: the class teacher signs their own class (Teacher assignments). The Head Teacher signs Nursery and Primary classes, and the Junior and Senior Secondary Principals sign theirs. An admin chooses the person for each class under Settings > Results and certificates. To give one person a whole section, tick 'Every class in this section'.",
-            "When every subject sheet of a class is submitted as final (or the results are published), open Result management > Sign results and choose the term. Use 'Read the report cards' beside each class to check what you are signing, then tick the classes and click 'Sign the ticked classes'. One click signs every report card and certificate in those classes; nobody signs learner by learner.",
+            "When every subject sheet of a class is submitted as final (or the results are published), open Result management > Sign results and choose the term. Before you sign, use 'Preview report cards' and 'Preview certificates' beside each class: they show the finished copies with your saved signature already on your line, marked 'Preview · not signed' across every page, with no Print button, so a preview can't be given out by mistake. A signature already given on the other line (for example the class teacher's, when the Head Teacher previews) shows too; a line nobody has signed stays blank. When you are happy, tick the classes and click 'Sign the ticked classes'. One click signs every report card and certificate in those classes; nobody signs learner by learner.",
             "Your signature, name and the date then print on the report cards (under the comments) and on the certificates, including the copies parents open on the portal. The words under the head's signature (Head Teacher, Principal …) are set per section.",
             "If results change after signing (a sheet is unlocked, a correction is approved, a score or welfare rating changes), the signature is removed automatically and the class shows 'Ready to sign' again. Sign it again once the results are final.",
             "Comments count too: changing a Class Teacher's comment after signing removes both signatures; changing the Head Teacher's or Principal's comment removes only theirs. Each class shows how many learners still have no comment; signing is allowed without them, but write them first.",
+            "After you sign, the links beside the class change to 'Read the report cards' and 'Certificates'. These are the real signed copies, without the preview mark and with a Print button. Check them before the results are published: parents only see report cards and certificates on the portal once the results are published. So the order is: preview, sign, check the signed copy, publish.",
             "Signed by mistake? Use 'Take my signature back' and say why. Admins can take back any signature on the same page, but can't sign for someone else.",
             "Saved signatures are private: nobody else can open yours. Every signature, assignment and settings change is kept in a log that admins can see (Settings > Results and certificates > Recent changes)."
           ]
@@ -855,12 +867,13 @@ export default function AdminLearnCentrePage() {
           name: "Signing in and out (staff attendance)",
           page: { href: "/admin/my-attendance", label: "Sign in and out" },
           steps: [
-            "Every member of staff signs in when they arrive and signs out when they leave, on the dashboard (the card at the top) or on Sign in / out in the menu. Use your phone or a school computer. The staff policy says everyone arrives by 7:15 am; teaching staff close at 3:30 pm (Friday 1:30), staff on duty at 4:00 pm (Friday 2:00) and admin staff at 5:00 pm (Friday 3:00).",
+            "Every member of staff signs in when they arrive and signs out when they leave, on the dashboard (the card at the top) or on Sign in / out in the menu. Use your phone or a school computer. The staff policy says: teaching staff, staff on duty, admin staff and clerks arrive by 7:15 am; teaching staff close at 3:30 pm (Friday 1:30), staff on duty at 4:00 pm (Friday 2:00) and admin staff and clerks at 5:00 pm (Friday 3:00). Cleaners arrive by 6:45 am and close at 5:00 pm. Security arrive by 6:30 am and close at 6:00 pm.",
             "When you press Sign in, your phone asks to share its location the first time: choose Allow. It shares it once, for that press. The school keeps only how far you were from the school building, never where you were, and only you and the admins can see your record.",
-            "If your location can't be found (indoors, location switched off), the page says why and offers 'Sign in without location'. That sign-in is kept, and admins see that the location wasn't checked. If the school has switched on 'Only accept sign-ins at school', you need to be at school with location on.",
+            "You can only sign in and out inside the school compound, with location switched on. A sign-in from outside the compound, or without a location, is refused. If your location can't be found, turn on location (and 'Precise location' on your phone), step outside the building if you can and try again. If it still won't work, ask an admin to record your time: they correct the day with a reason.",
             "Signing in after 7:15 shows as late, by how many minutes. Signing out before your closing time shows as left early. If you come back after signing out, press 'Sign out again' when you leave: the last sign-out counts. If a day is wrong (you forgot to sign out, your phone was off), tell an admin; they can correct it, and the change is saved with their name and the reason.",
             "Admins: open Management > Staff attendance (/admin/staff-attendance). First, under 'School building & times', stand at the school building (the main entrance is best) and press 'Use my location here', or paste the location from Google Maps, then set how far from the building still counts as at school. The distance is measured outward from the building: 150 m usually takes in the gate, car park and grounds. Check it on the map and save.",
-            "Admins: on the same page, check the times (they start as the staff policy's), choose each person's group (teaching staff, staff on duty or admin staff) and untick anyone who doesn't sign in. Super admin accounts don't sign in unless you tick them.",
+            "Admins: the distance should take in the whole compound, gate included, but not the street outside: sign-ins outside it are refused. Walk to the gate and press Sign in to check.",
+            "Admins: on the same page, check the times (they start as the staff policy's; cleaners and security have their own box), choose each person's group (teaching staff, staff on duty, admin staff, cleaners or security) and untick anyone who doesn't sign in. Cleaners and security start in their own group, clerks as admin staff. Super admin accounts don't sign in unless you tick them.",
             "Admins: the Day register shows everyone expected on a day, problems first: not signed in, late, away from school or no location, then on time. Use 'Correct this day' to add or change times or remove a sign-in made by mistake (a reason is required), and 'Record an absence instead' for someone away for a reason.",
             "Admins: under 'Absences & closed days', record sick days, permission, official duty, leave or training (and whether they gave a document), and mark public holidays or mid-term break as closed. Neither counts as an absence. An absence recorded by mistake is withdrawn with a reason, not deleted.",
             "Admins: the Summary shows each person over a week, month or term: days in, attendance, late (and minutes), left early, no sign-out, absent with no reason, away with a reason, and sign-ins away from school. Print it from the Print button. The Log lists every correction, absence and setting change with who made it.",
@@ -910,6 +923,12 @@ export default function AdminLearnCentrePage() {
       ]
     }
   ];
+  const SUPPORT_GUIDES: LearnGuide[] = [LEARN.staffAttendance, LEARN.profile, LEARN.policies];
+  const categories = support
+    ? allCategories
+        .map((c) => ({ ...c, guides: c.guides.filter((g) => SUPPORT_GUIDES.includes(g.id)) }))
+        .filter((c) => c.guides.length > 0)
+    : allCategories;
 
   return (
     <div className="space-y-8">

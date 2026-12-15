@@ -6,6 +6,7 @@ import { gradeRemark } from "@/lib/results";
 import { displayOf } from "@/lib/result-display";
 import { NO_SIGNATURES, type ResultSignatures, type Signature } from "@/lib/signatures";
 import { cn } from "@/lib/cn";
+import PreviewWatermark from "@/components/preview-watermark";
 import { toLagosDateInput } from "@/lib/lagos-dates";
 
 // The printable termly report card: student details, the term result (final score, grade, position and the sum
@@ -75,6 +76,7 @@ export default function ReportCard({
   student,
   showPositions: showPositionsProp,
   signatures = NO_SIGNATURES,
+  preview = false,
   className
 }: {
   report: ClassReport;
@@ -82,6 +84,8 @@ export default function ReportCard({
   /** Leave out to follow the section's setting; staff print pages may override it. */
   showPositions?: boolean;
   signatures?: ResultSignatures;
+  /** Shows a signature that hasn't been given yet (Preview on Sign results): marked across the page. */
+  preview?: boolean;
   className?: string;
 }) {
   const display = displayOf(report);
@@ -102,7 +106,8 @@ export default function ReportCard({
   const awards = report.welfareAwards;
 
   return (
-    <article className={cn("gf-report-card mx-auto max-w-[210mm] rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-card sm:p-8", className)}>
+    <article className={cn("gf-report-card relative mx-auto max-w-[210mm] rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-card sm:p-8", className)}>
+      {preview ? <PreviewWatermark /> : null}
       {/* School header */}
       <header className="flex items-center gap-4 border-b-2 border-brand-green-800 pb-4">
         <Seal className="h-24 w-24 shrink-0" section={report.cls?.level} />

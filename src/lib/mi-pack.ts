@@ -63,13 +63,16 @@ export type MiPack = {
 };
 
 const ON_ROLL = ["active", "enrolled"];
-const STAFF_ROLES = ["super_admin", "admin", "teacher", "front_desk", "nurse"];
+const STAFF_ROLES = ["super_admin", "admin", "teacher", "front_desk", "nurse", "clerk", "security", "cleaner"];
 const ROLE_NAMES: Record<string, string> = {
   super_admin: "Super admins (full access)",
   admin: "Admins",
   teacher: "Teachers",
   front_desk: "Front desk",
-  nurse: "Nurse"
+  nurse: "Nurse",
+  clerk: "Clerk",
+  security: "Security",
+  cleaner: "Cleaner"
 };
 const LEFT = ["withdrawn", "transferred", "graduated"];
 const SECTION_NAMES: Record<string, string> = { creche: "Creche", primary: "Primary", secondary: "Secondary" };

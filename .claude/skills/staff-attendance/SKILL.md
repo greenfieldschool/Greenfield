@@ -50,9 +50,19 @@ is personal data), management-pack (figures), ui-ux-design and school-writing.
   coordinates (NDPA 2023: minimum data). The buildings' own positions are stored; staff can read them.
 - **The radius is measured outward from the school building.** The admin stands at the building (main entrance) or
   pastes its position; the radius must take in the gate, car park and grounds (default 150 m). A reading counts as
-  at school when distance ≤ radius + min(accuracy, 50 m).
-- **Flag, don't block, by default.** Away or no location is kept and flagged; `require_on_site` refuses them.
-  `not_checked` (no building set yet) is always accepted.
+  at school when distance ≤ radius + min(accuracy, 20 m) (was 50 m until 20261215b: people were signing in outside).
+- **Inside the compound only (school policy, 15 Dec 2026).** `staff_sign` always refuses `away` and `no_location`,
+  whatever `require_on_site` says, and there is no "without location" button. A reading worse than 100 m gets the
+  "turn on precise location" advice. Someone whose phone can't find its location asks an admin, who records the
+  time with "Correct this day" and a reason. `not_checked` (no building set yet) is still accepted. The settings
+  save always sends `require_on_site = true`; don't bring the tickbox back without the user deciding.
+- **Groups and times** (staff policy "Starting and closing times"): teaching, duty, admin (clerks too) arrive 7:15;
+  `cleaner` arrives 6:45 and closes 17:00; `security` arrives 6:30 and closes 18:00 (Friday the same for both,
+  assumed: the user gave no Friday time). Cleaners and security have their own `*_arrive` column; `staff_due_times`
+  and `arrivalTime()` in `src/lib/staff-attendance.ts` must agree. Saved with `staff_attendance_save_group_hours`.
+- **Support staff** (clerk, security, cleaner) are `is_any_staff()` but NOT `is_staff()`: only staff attendance's
+  rules use `is_any_staff()`, so they can't read learners, classes, results, money or messages. In the app they
+  open only `supportPrefixes` (`src/lib/route-access.ts`), see the `support: true` menu items and a simple dashboard.
 - Late = Lagos sign-in minute after `due_in` ("on or before 7:15": 7:15:59 is on time). Left early = sign-out
   before `due_out`. Judged against the row's snapshot, so changing settings never changes past days.
 - Absences count only finished school days (not today), from `counting_from` and the person's account date, minus
@@ -69,7 +79,9 @@ is personal data), management-pack (figures), ui-ux-design and school-writing.
   survived. `SentWatcher` (useFormStatus) resets it, and the buttons are keyed by state.
 - `UrlToast` wasn't on the dashboard, so signing in from there showed no confirmation. It is now.
 - GPS indoors is often 30–100 m out, and some phones refuse location over http or in-app browsers: the page explains
-  each failure and offers "without location" unless the school requires location.
+  each failure. Since 15 Dec 2026 it no longer offers "without location": an admin records the time instead.
+- With `require_on_site` off and a 50 m wobble allowance, staff signed in from outside the compound and it only
+  showed as "away". Fixed in 20261215b (always refused, 20 m allowance).
 - Location can be faked by a determined person (developer tools, mock-location apps). The distance is evidence, not
   proof; the day register and the log are for people to check.
 
@@ -83,8 +95,14 @@ attendance) would. Where an answer needs a decision the school hasn't made, ask.
 - **Would a member of staff see exactly what management sees about them,** and could they challenge it?
 - **Do the dashboard, the summary and the management pack give the same number** for the same person and period?
 - **Holidays, half-term, new starters and leavers:** does none of them show as an absence?
+- **Does the radius cover the whole compound and nothing outside it?** Walk to the gate and the far corner and sign in.
+- **Does each group (cleaners, security, clerks) see only their own record** and nothing about learners or money?
 
 ## Verify
+- Support staff, hours, compound-only and subject sections: `node support-staff-pglite-test.mjs <repo>/docs/schema.sql
+  <repo>/docs/migrations` (45 checks). The older 20261127d test below still expects `away` / `no_location` to be
+  accepted: that was true before 20261215b, so run it against the schema before that migration or read those lines
+  as the old behaviour.
 - PGlite: `node staff-attendance-pglite-test.mjs <repo>/docs/schema.sql <repo>/docs/migrations/20261127d_staff_attendance.sql`
   (copy it with `pglite-full-schema.mjs` and `pglite-split.mjs` into a scratch folder with `@electric-sql/pglite@0.2.17`).
   58 checks: places and distances, every role refused or allowed, direct writes closed, own-rows only, sign-out

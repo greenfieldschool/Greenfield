@@ -150,6 +150,10 @@ export default async function SignResultsPage({ searchParams }: { searchParams?:
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={signature.signature} alt={`Signature of ${signature.signed_name}`} className="mt-1 h-12 max-w-[16rem] object-contain object-left" />
               <div className="border-t border-dotted border-slate-400 pt-0.5 text-sm font-medium text-slate-700">{signature.signed_name}</div>
+              <p className="mt-2 max-w-prose text-xs text-slate-500">
+                Before you sign, use &quot;Preview report cards&quot; and &quot;Preview certificates&quot; beside a class to see the finished copies with
+                this signature in place. Previews are marked &quot;Preview · not signed&quot; and can&apos;t be printed.
+              </p>
             </div>
             <Link href="/admin/profile#signature" className="gf-link text-sm font-semibold">
               Change it on My profile
@@ -205,10 +209,20 @@ export default async function SignResultsPage({ searchParams }: { searchParams?:
                     <div className="text-sm sm:text-right">
                       <Status row={r} />
                       <CommentsNote counts={commentCounts.get(r.class_id)} line={r.line} headTitle={r.line === "head" ? r.title : (headTitleOf.get(r.class_id) ?? "Head")} />
-                      {/* Read before signing: the report cards and, where you write them, the comments. */}
+                      {/* Check before signing: the finished report cards and certificates with your saved signature in place
+                          (marked "Preview · not signed", no Print button), and, where you write them, the comments. */}
                       <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold sm:justify-end">
-                        <a href={`/admin/academics/reports/print?class_id=${r.class_id}&term_id=${termId}`} className="gf-link">
-                          Read the report cards
+                        <a
+                          href={`/admin/academics/reports/print?class_id=${r.class_id}&term_id=${termId}${r.signoff_id ? "" : `&preview=${r.line}`}`}
+                          className="gf-link"
+                        >
+                          {r.signoff_id ? "Read the report cards" : "Preview report cards"}
+                        </a>
+                        <a
+                          href={`/admin/academics/reports/certificates?class_id=${r.class_id}&term_id=${termId}${r.signoff_id ? "" : `&preview=${r.line}`}`}
+                          className="gf-link"
+                        >
+                          {r.signoff_id ? "Certificates" : "Preview certificates"}
                         </a>
                         {r.line === "class_teacher" || isAdmin ? (
                           <a href={`/admin/academics/reports/comments?class_id=${r.class_id}&term_id=${termId}`} className="gf-link">

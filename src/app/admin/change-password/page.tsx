@@ -59,7 +59,13 @@ export default function AdminChangePasswordPage() {
               ? "Front desk"
               : role === "nurse"
                 ? "Nurse"
-                : "Staff";
+                : role === "clerk"
+                  ? "Clerk"
+                  : role === "security"
+                    ? "Security"
+                    : role === "cleaner"
+                      ? "Cleaner"
+                      : "Staff";
       setRoleLabel(label);
     }
 

@@ -5,16 +5,19 @@ import { fetchAllRows } from "@/lib/fetch-all";
 // distance from the school building, never the position. This file is the ONE place that decides "late",
 // "left early", "absent" and "school day", for the staff pages, the dashboard and the management pack.
 
-export const STAFF_ROLES = ["super_admin", "admin", "teacher", "front_desk", "nurse"] as const;
+// Everyone who signs in and out, including support staff (clerk, security, cleaner: 20261215).
+export const STAFF_ROLES = ["super_admin", "admin", "teacher", "front_desk", "nurse", "clerk", "security", "cleaner"] as const;
 
-export type HoursGroup = "teaching" | "duty" | "admin";
+export type HoursGroup = "teaching" | "duty" | "admin" | "cleaner" | "security";
 export type Place = "on_site" | "away" | "no_location" | "not_checked" | "by_admin";
 export type AbsenceReason = "sick" | "permission" | "official_duty" | "leave" | "training" | "other";
 
 export const HOURS_GROUP_LABEL: Record<HoursGroup, string> = {
   teaching: "Teaching staff",
   duty: "Staff on duty",
-  admin: "Admin staff"
+  admin: "Admin staff",
+  cleaner: "Cleaners",
+  security: "Security"
 };
 
 export const ABSENCE_REASON_LABEL: Record<AbsenceReason, string> = {
@@ -31,7 +34,10 @@ export const ROLE_LABEL: Record<string, string> = {
   admin: "Admin",
   teacher: "Teacher",
   front_desk: "Front desk",
-  nurse: "Nurse"
+  nurse: "Nurse",
+  clerk: "Clerk",
+  security: "Security",
+  cleaner: "Cleaner"
 };
 
 export type StaffDay = {
@@ -85,6 +91,13 @@ export type StaffSettings = {
   admin_close_friday: string;
   require_on_site: boolean;
   counting_from: string | null;
+  /** Cleaners and security have their own arrival time (20261215b); absent before that update. */
+  cleaner_arrive?: string;
+  cleaner_close?: string;
+  cleaner_close_friday?: string;
+  security_arrive?: string;
+  security_close?: string;
+  security_close_friday?: string;
 };
 
 export type StaffSite = { id: string; name: string; latitude: number; longitude: number; radius_m: number; active: boolean };
@@ -169,7 +182,17 @@ export function distanceLabel(m: number | null | undefined): string {
 
 /** Teachers close at the teaching time; everyone else at the admin staff time, until an admin changes it. */
 export function defaultHoursGroup(role: string): HoursGroup {
-  return role === "teacher" ? "teaching" : "admin";
+  if (role === "teacher") return "teaching";
+  if (role === "cleaner") return "cleaner";
+  if (role === "security") return "security";
+  return "admin";
+}
+
+/** The arrival time for a group: cleaners and security have their own; everyone else the school's. */
+export function arrivalTime(settings: StaffSettings, group: HoursGroup): string {
+  if (group === "cleaner") return settings.cleaner_arrive ?? "06:45:00";
+  if (group === "security") return settings.security_arrive ?? "06:30:00";
+  return settings.arrive_by;
 }
 
 /** Super admin accounts (developers, the proprietress) don't sign in unless an admin switches them on. */
@@ -182,6 +205,8 @@ export function closingTime(settings: StaffSettings, group: HoursGroup, date: st
   const friday = new Date(`${date}T00:00:00Z`).getUTCDay() === 5;
   if (group === "teaching") return friday ? settings.teaching_close_friday : settings.teaching_close;
   if (group === "duty") return friday ? settings.duty_close_friday : settings.duty_close;
+  if (group === "cleaner") return (friday ? settings.cleaner_close_friday : settings.cleaner_close) ?? "17:00:00";
+  if (group === "security") return (friday ? settings.security_close_friday : settings.security_close) ?? "18:00:00";
   return friday ? settings.admin_close_friday : settings.admin_close;
 }
 
@@ -364,7 +389,7 @@ type Row = Record<string, unknown>;
 /** Everything the staff attendance pages need for a range of days (inclusive), read as the signed-in user. */
 export async function loadAttendanceData(supabase: SupabaseClient, from: string, to: string): Promise<AttendanceData> {
   const [settingsRes, sitesRes, peopleRes, profiles, days, absencesRes, closedRes, termsRes] = await Promise.all([
-    supabase.from("staff_attendance_settings").select("arrive_by, teaching_close, teaching_close_friday, duty_close, duty_close_friday, admin_close, admin_close_friday, require_on_site, counting_from").maybeSingle(),
+    supabase.from("staff_attendance_settings").select("*").maybeSingle(),
     supabase.from("staff_attendance_sites").select("id, name, latitude, longitude, radius_m, active").order("created_at"),
     supabase.from("staff_attendance_people").select("user_id, hours_group, expected"),
     fetchAllRows<Row>(() => supabase.from("profiles").select("id, role, full_name, email, created_at").in("role", [...STAFF_ROLES]).order("id")),
@@ -425,7 +450,7 @@ export type MyToday = {
 export async function loadMyToday(supabase: SupabaseClient, userId: string, role: string): Promise<MyToday> {
   const today = lagosToday();
   const [settingsRes, sitesRes, personRes, dayRes, closedRes, absenceRes] = await Promise.all([
-    supabase.from("staff_attendance_settings").select("arrive_by, teaching_close, teaching_close_friday, duty_close, duty_close_friday, admin_close, admin_close_friday, require_on_site, counting_from").maybeSingle(),
+    supabase.from("staff_attendance_settings").select("*").maybeSingle(),
     supabase.from("staff_attendance_sites").select("name").eq("active", true).limit(5),
     supabase.from("staff_attendance_people").select("hours_group, expected").eq("user_id", userId).maybeSingle(),
     supabase.from("staff_attendance").select(STAFF_DAY_COLUMNS).eq("user_id", userId).eq("work_date", today).maybeSingle(),
@@ -446,7 +471,7 @@ export async function loadMyToday(supabase: SupabaseClient, userId: string, role
     siteName: sites.length === 1 ? sites[0].name : null,
     expected: person ? person.expected : expectedByDefault(role),
     hoursGroup,
-    dueIn: settings && weekday ? settings.arrive_by : null,
+    dueIn: settings && weekday ? arrivalTime(settings, hoursGroup) : null,
     dueOut: settings && weekday ? closingTime(settings, hoursGroup, today) : null,
     closedReason: (closedRes.data as { reason: string } | null)?.reason ?? null,
     absence: ((absenceRes.data ?? []) as StaffAbsence[])[0] ?? null

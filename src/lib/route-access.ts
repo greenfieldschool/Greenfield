@@ -10,6 +10,15 @@ export type Area = "admin" | "portal" | "conductor";
 
 export const staffRoles = ["super_admin", "admin", "teacher", "front_desk", "nurse"] as const;
 
+// Support staff (15 Dec 2026): clerk, security and cleaner. They sign in to /admin but only see their own sign-in and
+// out, the school policies, the Learn Centre and their profile. Not in staffRoles or is_staff() on purpose.
+export const supportRoles = ["clerk", "security", "cleaner"] as const;
+export function isSupportRole(role: string | null | undefined) {
+  return (supportRoles as readonly string[]).includes(role ?? "");
+}
+/** Every /admin page support staff may open. Keep in step with `support: true` nav items in AdminShell. */
+export const supportPrefixes = ["/admin/my-attendance", "/admin/policies", "/admin/learn", "/admin/profile", "/admin/change-password"];
+
 // Keep in step with `adminOnly` items in src/app/admin/AdminShell.tsx (and with RLS).
 export const adminOnlyPrefixes = [
   "/admin/users",
@@ -89,13 +98,17 @@ export function decideAccess(path: string, signedIn: boolean, role: string | nul
   const isAdmin = role === "super_admin" || role === "admin";
 
   if (area === "admin") {
+    if (isSupportRole(role)) {
+      if (path === "/admin" || supportPrefixes.some((p) => under(path, p))) return { action: "allow" };
+      return { action: "redirect", to: "/admin" };
+    }
     if (!isStaff) return { action: "redirect", to: "/admin/unauthorized" };
     if (!isAdmin && adminOnlyPrefixes.some((p) => under(path, p))) return { action: "redirect", to: "/admin" };
     if (!isAdmin && role !== "teacher" && resultsPrefixes.some((p) => under(path, p))) return { action: "redirect", to: "/admin" };
     return { action: "allow" };
   }
   if (area === "portal") {
-    if (isStaff) return { action: "redirect", to: "/admin" };
+    if (isStaff || isSupportRole(role)) return { action: "redirect", to: "/admin" };
     if (role !== "parent" && role !== "student") return { action: "redirect", to: "/portal/unauthorized" };
     return { action: "allow" };
   }

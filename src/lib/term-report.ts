@@ -85,6 +85,8 @@ export type ClassReport = {
   nextTermStartsOn: string | null;
   daysOpened: number;
   subjects: ReportSubject[];
+  /** Subjects with scores on a sheet this term that aren't on the class's list (left off report cards). Staff only. */
+  unlistedSubjects?: Array<{ id: string; name: string; scores: number }>;
   welfareCriteria: WelfareCriterion[];
   /** "weekly" unless the term only has whole-term ratings from before weekly scoring. */
   welfareMode: "weekly" | "term";
@@ -289,14 +291,15 @@ export async function buildClassReport(
     .eq("academic_term_id", termId);
   const submittedIds = new Set(((lockData ?? []) as Array<{ subject_id: string }>).map((l) => l.subject_id));
 
-  const subjectIds = Array.from(
-    new Set([
-      ...((classSubjectsData ?? []) as Array<{ subject_id: string }>).map((r) => r.subject_id),
-      ...assessments.map((a) => a.subject_id)
-    ])
-  );
-  const { data: subjectNames } = subjectIds.length
-    ? await supabase.from("subjects").select("id, name").in("id", subjectIds)
+  // Only the class's own subjects go on report cards (15 Dec 2026). A class with no list yet falls back to the
+  // subjects that have a sheet. Sheets for subjects the class doesn't take are left off, and listed for staff in
+  // unlistedSubjects so their scores aren't silently lost.
+  const assignedIds = Array.from(new Set(((classSubjectsData ?? []) as Array<{ subject_id: string }>).map((r) => r.subject_id)));
+  const subjectIds = assignedIds.length ? assignedIds : Array.from(new Set(assessments.map((a) => a.subject_id)));
+  const unlistedIds = Array.from(new Set(assessments.map((a) => a.subject_id))).filter((id) => !subjectIds.includes(id));
+  const lookupIds = [...subjectIds, ...unlistedIds];
+  const { data: subjectNames } = lookupIds.length
+    ? await supabase.from("subjects").select("id, name").in("id", lookupIds)
     : { data: [] as Array<{ id: string; name: string }> };
   const nameById = new Map(((subjectNames ?? []) as Array<{ id: string; name: string }>).map((s) => [s.id, s.name] as const));
 
@@ -382,6 +385,15 @@ export async function buildClassReport(
   ]);
 
   const scoreByKey = new Map(scores.map((s) => [`${s.assessment_id}:${s.student_id}`, Number(s.score)] as const));
+  const subjectOfAssessment = new Map(assessments.map((a) => [a.id, a.subject_id] as const));
+  const unlistedSubjects = unlistedIds
+    .map((id) => ({
+      id,
+      name: nameById.get(id) ?? "Subject",
+      scores: scores.filter((x) => subjectOfAssessment.get(x.assessment_id) === id).length
+    }))
+    .filter((u) => u.scores > 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const records = new Map<string, WelfareRecords>();
   const rec = (id: string) => {
@@ -559,6 +571,7 @@ export async function buildClassReport(
     nextTermStartsOn: (nextTermData as { starts_on: string } | null)?.starts_on ?? null,
     daysOpened: openedDates.size,
     subjects: subjectsOut,
+    unlistedSubjects,
     welfareCriteria: criteria,
     welfareMode,
     weeks,

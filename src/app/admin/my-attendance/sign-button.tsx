@@ -108,7 +108,11 @@ export function SignButton({ action, returnTo, requireOnSite, again, className }
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <p>{problem}</p>
             {requireOnSite ? (
-              <p className="mt-1">The school only accepts sign-ins with a location at school.</p>
+              <p className="mt-1">
+                You can only {action === "in" ? "sign in" : "sign out"} inside the school compound, with location switched on. Turn on location (and
+                &quot;Precise location&quot; on your phone), step outside a building if you can, and try again. If it still won&apos;t work, ask an admin to
+                record your time.
+              </p>
             ) : (
               <button
                 type="button"
