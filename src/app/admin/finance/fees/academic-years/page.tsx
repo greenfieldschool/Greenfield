@@ -13,6 +13,48 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { fmtDate } from "../../_components/finance-ui";
 import { LEARN } from "@/lib/learn-guides";
+import { Alert } from "@/components/ui/alert";
+import { calendarProblems } from "@/lib/calendar-checks";
+
+const HERE = "/admin/finance/fees/academic-years";
+const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/** Fix a session's name or dates (e.g. dates entered backwards). Its terms and results stay with it. */
+async function updateYear(formData: FormData) {
+  "use server";
+  const id = String(formData.get("id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const startsOn = String(formData.get("starts_on") ?? "").trim();
+  const endsOn = String(formData.get("ends_on") ?? "").trim();
+  if (!id || !name) redirect(toastUrl(HERE, "Enter the session's name", "error"));
+  if ((startsOn && !isDate(startsOn)) || (endsOn && !isDate(endsOn))) redirect(toastUrl(HERE, "Enter the dates in full", "error"));
+  if (startsOn && endsOn && endsOn < startsOn) redirect(toastUrl(HERE, "The session must end after it starts", "error"));
+  const supabase = getSupabaseServerClient();
+  if (!supabase) redirect(toastUrl(HERE, "Database is not configured", "error"));
+  const { error } = await supabase.from("academic_years").update({ name, starts_on: startsOn || null, ends_on: endsOn || null }).eq("id", id).select("id").single();
+  if (error) redirect(toastUrl(HERE, error.code === "23505" ? "Another session already has that name" : "Couldn't save the session. Only admins can change it.", "error"));
+  revalidatePath(HERE);
+  redirect(toastUrl(HERE, "Session saved", "success"));
+}
+
+/** Fix a term's name or dates. The session can't change here: its results are filed under that session. */
+async function updateTerm(formData: FormData) {
+  "use server";
+  const id = String(formData.get("id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const startsOn = String(formData.get("starts_on") ?? "").trim();
+  const endsOn = String(formData.get("ends_on") ?? "").trim();
+  if (!id || !name) redirect(toastUrl(HERE, "Enter the term's name", "error"));
+  if (!isDate(startsOn) || !isDate(endsOn)) redirect(toastUrl(HERE, "Enter both the start and end dates", "error"));
+  if (endsOn < startsOn) redirect(toastUrl(HERE, "The term must end after it starts", "error"));
+  const supabase = getSupabaseServerClient();
+  if (!supabase) redirect(toastUrl(HERE, "Database is not configured", "error"));
+  const { error } = await supabase.from("academic_terms").update({ name, starts_on: startsOn, ends_on: endsOn }).eq("id", id).select("id").single();
+  if (error) redirect(toastUrl(HERE, "Couldn't save the term. Only admins can change it.", "error"));
+  revalidatePath(HERE);
+  revalidatePath("/admin");
+  redirect(toastUrl(HERE, "Term saved", "success"));
+}
 
 type AcademicYearRow = {
   id: string;
@@ -52,6 +94,8 @@ export default async function AdminAcademicYearsPage() {
 
   const years = (yearsData ?? []) as AcademicYearRow[];
   const terms = (termsData ?? []) as unknown as AcademicTermRow[];
+  const problems = calendarProblems(years, terms);
+  const problemIds = new Set(problems.map((p) => p.id));
 
   async function createYear(formData: FormData) {
     "use server";
@@ -199,6 +243,24 @@ export default async function AdminAcademicYearsPage() {
         description="Define academic calendars used across exams, attendance, invoices, and fees."
       />
 
+      {problems.length ? (
+        <div id="calendar-problems" className="scroll-mt-24">
+          <Alert tone="warning" title="Check these dates">
+            <ul className="list-disc space-y-0.5 pl-5">
+              {problems.map((c) => (
+                <li key={c.id}>
+                  {c.label} {c.problems.join("; ")}.
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1">
+              Report cards, welfare weeks and &quot;next term begins&quot; read these dates. Use Edit on the row marked
+              &quot;Check&quot; below to correct the name or dates. Results already entered stay with the term.
+            </p>
+          </Alert>
+        </div>
+      ) : null}
+
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <form action={createYear}>
           <FormSection
@@ -309,7 +371,9 @@ export default async function AdminAcademicYearsPage() {
               <tbody>
                 {years.map((y) => (
                   <tr key={y.id}>
-                    <td className="font-semibold text-slate-900">{y.name}</td>
+                    <td className="font-semibold text-slate-900">
+                      {y.name} {problemIds.has(y.id) ? <Badge tone="gold">Check</Badge> : null}
+                    </td>
                     <td className="whitespace-nowrap">{y.starts_on ? fmtDate(y.starts_on) : "—"}</td>
                     <td className="whitespace-nowrap">{y.ends_on ? fmtDate(y.ends_on) : "—"}</td>
                     <td>
@@ -329,6 +393,29 @@ export default async function AdminAcademicYearsPage() {
                           {y.is_active ? "Deactivate" : "Set active"}
                         </SubmitButton>
                       </form>
+                      <details className="mt-1 text-left">
+                        <summary className="cursor-pointer text-xs font-semibold text-brand-green-700 hover:underline">Edit</summary>
+                        <form action={updateYear} className="mt-2 grid gap-2 sm:grid-cols-3">
+                          <input type="hidden" name="id" value={y.id} />
+                          <label className="text-xs text-slate-600">
+                            Name
+                            <input name="name" defaultValue={y.name} required className="gf-input mt-0.5" />
+                          </label>
+                          <label className="text-xs text-slate-600">
+                            Starts
+                            <input name="starts_on" type="date" defaultValue={y.starts_on ?? ""} className="gf-input mt-0.5" />
+                          </label>
+                          <label className="text-xs text-slate-600">
+                            Ends
+                            <input name="ends_on" type="date" defaultValue={y.ends_on ?? ""} className="gf-input mt-0.5" />
+                          </label>
+                          <div className="sm:col-span-3">
+                            <SubmitButton variant="secondary" size="sm" pendingText="Saving…">
+                              Save session
+                            </SubmitButton>
+                          </div>
+                        </form>
+                      </details>
                     </td>
                   </tr>
                 ))}
@@ -361,7 +448,9 @@ export default async function AdminAcademicYearsPage() {
                 {terms.map((t) => (
                   <tr key={t.id}>
                     <td className="font-semibold text-slate-900">{firstOrNull(t.academic_years)?.name ?? "—"}</td>
-                    <td>{t.name}</td>
+                    <td>
+                      {t.name} {problemIds.has(t.id) ? <Badge tone="gold">Check</Badge> : null}
+                    </td>
                     <td className="whitespace-nowrap">{t.starts_on ? fmtDate(t.starts_on) : "—"}</td>
                     <td className="whitespace-nowrap">{t.ends_on ? fmtDate(t.ends_on) : "—"}</td>
                     <td>
@@ -382,6 +471,29 @@ export default async function AdminAcademicYearsPage() {
                           {t.is_active ? "Deactivate" : "Set active"}
                         </SubmitButton>
                       </form>
+                      <details className="mt-1 text-left">
+                        <summary className="cursor-pointer text-xs font-semibold text-brand-green-700 hover:underline">Edit</summary>
+                        <form action={updateTerm} className="mt-2 grid gap-2 sm:grid-cols-3">
+                          <input type="hidden" name="id" value={t.id} />
+                          <label className="text-xs text-slate-600">
+                            Name
+                            <input name="name" defaultValue={t.name} required className="gf-input mt-0.5" />
+                          </label>
+                          <label className="text-xs text-slate-600">
+                            Starts
+                            <input name="starts_on" type="date" defaultValue={t.starts_on ?? ""} required className="gf-input mt-0.5" />
+                          </label>
+                          <label className="text-xs text-slate-600">
+                            Ends
+                            <input name="ends_on" type="date" defaultValue={t.ends_on ?? ""} required className="gf-input mt-0.5" />
+                          </label>
+                          <div className="sm:col-span-3">
+                            <SubmitButton variant="secondary" size="sm" pendingText="Saving…">
+                              Save term
+                            </SubmitButton>
+                          </div>
+                        </form>
+                      </details>
                     </td>
                   </tr>
                 ))}

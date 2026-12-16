@@ -74,7 +74,7 @@ const quickActions: QuickAction[] = [
   { href: "/admin/classes", label: "Class lists", description: "Check and fix registers", icon: School, tone: "slate" }
 ];
 
-export default function DashboardView({ data, signIn }: { data: DashboardData; signIn?: ReactNode }) {
+export default function DashboardView({ data, signIn, notices }: { data: DashboardData; signIn?: ReactNode; notices?: ReactNode }) {
   const actions = quickActions.filter((a) => data.isAdmin || !a.adminOnly);
   const att = data.attendanceToday;
   const marked = att ? att.present + att.absent + att.late : 0;
@@ -95,6 +95,9 @@ export default function DashboardView({ data, signIn }: { data: DashboardData; s
           </a>
         </p>
       </div>
+
+      {/* Things an admin must fix (e.g. a term with broken dates) */}
+      {notices}
 
       {/* The signed-in person's own sign-in for today */}
       {signIn}

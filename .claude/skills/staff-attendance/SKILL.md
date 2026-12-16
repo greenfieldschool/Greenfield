@@ -58,7 +58,7 @@ is personal data), management-pack (figures), ui-ux-design and school-writing.
   save always sends `require_on_site = true`; don't bring the tickbox back without the user deciding.
 - **Groups and times** (staff policy "Starting and closing times"): teaching, duty, admin (clerks too) arrive 7:15;
   `cleaner` arrives 6:45 and closes 17:00; `security` arrives 6:30 and closes 18:00 (Friday the same for both,
-  assumed: the user gave no Friday time). Cleaners and security have their own `*_arrive` column; `staff_due_times`
+  confirmed by the user 16 Dec 2026). Cleaners and security have their own `*_arrive` column; `staff_due_times`
   and `arrivalTime()` in `src/lib/staff-attendance.ts` must agree. Saved with `staff_attendance_save_group_hours`.
 - **Support staff** (clerk, security, cleaner) are `is_any_staff()` but NOT `is_staff()`: only staff attendance's
   rules use `is_any_staff()`, so they can't read learners, classes, results, money or messages. In the app they

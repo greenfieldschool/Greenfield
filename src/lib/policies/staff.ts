@@ -8,10 +8,9 @@ export const staffPolicy: PolicyDoc = {
   title: "Staff Policy",
   readers: "Every member of staff at Greenfield School",
   // December 2026: cleaners' and security's hours, clerks on admin hours, signing in only inside the compound.
-  // Not approved yet: set approvedBy / approvedOn when school management approves it.
   version: "2026/27 (December update)",
-  approvedBy: null,
-  approvedOn: null,
+  approvedBy: "School management",
+  approvedOn: "2026-12-16",
   reviewBy: "2027-08-31",
   parts: [
     {

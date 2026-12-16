@@ -32,8 +32,7 @@ description: Use when a change touches anything the school's policies decide (sc
 ## Approval
 Both policies are version "2026/27", approved by School management on 24 Nov 2026 (the user chose that wording).
 The staff policy is now "2026/27 (December update)" (15 Dec 2026: cleaners 6:45–5:00 pm, security 6:30 am–6:00 pm,
-clerks on admin hours, signing in only inside the compound) and shows "being updated" until the user says
-management approved it; then set `approvedBy` / `approvedOn`.
+clerks on admin hours, signing in only inside the compound), approved by School management on 16 Dec 2026.
 Families see them on the portal and the "School policy" links show there. A change to the text needs a new version
 and approval again (Steps below).
 

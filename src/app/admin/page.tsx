@@ -8,6 +8,9 @@ import DashboardView, { type DashboardData } from "./DashboardView";
 import { TodayCard } from "./my-attendance/today-card";
 import { isSupportRole } from "@/lib/route-access";
 import SupportDashboard from "./support-dashboard";
+import Link from "next/link";
+import { Alert } from "@/components/ui/alert";
+import { calendarProblems, type CalendarTerm, type CalendarYear } from "@/lib/calendar-checks";
 
 
 type SessionRow = {
@@ -179,11 +182,40 @@ export default async function AdminHomePage() {
       : null
   };
 
+  // Admins: warn about broken term or session dates (a few dozen rows, cheap).
+  let calendar: ReturnType<typeof calendarProblems> = [];
+  if (isAdmin) {
+    const [ys, ts] = await Promise.all([
+      supabase.from("academic_years").select("id, name, starts_on, ends_on").limit(200),
+      supabase.from("academic_terms").select("id, academic_year_id, name, starts_on, ends_on").limit(600)
+    ]);
+    if (!ys.error && !ts.error) calendar = calendarProblems((ys.data ?? []) as CalendarYear[], (ts.data ?? []) as CalendarTerm[]);
+  }
+
   return (
     <>
       <UrlToast />
       <DashboardView
         data={data}
+        notices={
+          calendar.length ? (
+            <Alert tone="warning" title={calendar.length === 1 ? "A term in the calendar needs checking" : `${calendar.length} terms or sessions in the calendar need checking`}>
+              <ul className="list-disc space-y-0.5 pl-5">
+                {calendar.slice(0, 4).map((c) => (
+                  <li key={c.id}>
+                    {c.label} {c.problems.join("; ")}.
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1">
+                Report cards, welfare weeks and &quot;next term begins&quot; read these dates.{" "}
+                <Link href="/admin/finance/fees/academic-years#calendar-problems" className="font-semibold underline">
+                  Fix it on Academic years &amp; terms
+                </Link>
+              </p>
+            </Alert>
+          ) : null
+        }
         signIn={myToday && !myToday.missing ? <TodayCard t={myToday} returnTo="/admin" compact isAdmin={isAdmin} /> : null}
       />
     </>

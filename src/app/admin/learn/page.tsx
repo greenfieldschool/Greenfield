@@ -504,7 +504,8 @@ export default async function AdminLearnCentrePage() {
             "Open Finance > Fee setup > Academic years & terms (/admin/finance/fees/academic-years).",
             "Add the academic year (e.g. 2026/2027) with its start and end dates and make it 'Active'. Only one year is active at a time.",
             "Add its terms (First, Second, Third term) with start and end dates. The term dates decide the weeks on the welfare score sheet and the 'Next term begins' date on report cards.",
-            "Mark the current term active: pages open on it by default (result sheets, welfare scores, report cards)."
+            "Mark the current term active: pages open on it by default (result sheets, welfare scores, report cards).",
+            "If a term's or session's dates are wrong (entered backwards, outside the session, or a term filed under the wrong session), the dashboard and this page warn admins and mark the row 'Check'. Use 'Edit' on that row to correct the name or dates; results already entered stay with the term."
           ]
         },
         {

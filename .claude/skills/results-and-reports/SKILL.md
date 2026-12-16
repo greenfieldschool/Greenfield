@@ -150,6 +150,14 @@ description: Use for anything about academic results, result sheet columns, welf
   learner results and report cards list only `class_subjects` (no fallback to "all subjects"), and
   `ensure_result_sheet` refuses an unassigned subject. Report cards warn (`unlistedSubjects`) when a subject with
   scores isn't on the class's list. Correcting a class's list is a data step the user approves first.
+  Applied 16 Dec 2026. YEAR2's First Term IRS scores were moved to IRK (the user: "it is irk") the way
+  `merge_subjects_unchecked` moves them: `app.result_lock_bypass` on, insert into the IRK column of the same title
+  `on conflict do nothing`, then delete from IRS only scores IRK now holds with the same value (logged by the
+  triggers as "System"). A clash (different score already on IRK) stays on IRS for the user to decide.
+- **Calendar checks** (`src/lib/calendar-checks.ts`): terms with dates backwards, outside their session, or named
+  for another session, and sessions longer than a year, warn admins on the dashboard and on Academic years & terms,
+  which now lets admins edit a session's or term's name and dates (not move a term to another session: its results
+  carry the session).
 - **Preview before signing.** `?preview=class_teacher|head` on the report card print page and Certificates puts the
   signed-in person's saved signature on their line (`withPreviewSignature` in `src/lib/signatures.ts`) only if they
   are on that line and it isn't signed. Every copy carries `PreviewWatermark` ("Preview · not signed", prints too)
