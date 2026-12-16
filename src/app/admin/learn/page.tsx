@@ -55,7 +55,8 @@ export default async function AdminLearnCentrePage() {
             "Most pages have a 'How this works' link under the title. It opens the matching guide here. Every page that applies a school rule has a 'School policy' link that opens that part of the policy.",
             "After you save, a short message at the top right says what happened, or what to fix. Nothing you type is lost when something needs fixing.",
             "Search this Learn Centre with the box at the top. Guides marked 'Admins' are for admins only.",
-            "Sign out from the menu under your name (top right) when you use a shared computer."
+            "Sign out from the menu under your name (top right) when you use a shared computer.",
+            "Admins only: Settings is in the same menu under your name (top right), below Change password and above Sign out. Open it there to reach the school-wide settings, such as Email (Gmail) and Results and certificates. Other staff don't see Settings in the menu."
           ]
         },
         {
