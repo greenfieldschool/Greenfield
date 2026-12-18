@@ -60,13 +60,17 @@ const SHIELD_INK: Record<CrestTone, ShieldInk> = {
   mono: { field: GREEN, edge: GREEN, line: WHITE, crown: WHITE, branch: GREEN, trunk: WHITE, accent: WHITE, ribbon: WHITE, ribbonEdge: GREEN, ribbonText: GREEN },
   reverse: { field: GREEN, edge: GOLD, line: WHITE, crown: GOLD, branch: GREEN, trunk: WHITE, accent: GOLD, ribbon: WHITE, ribbonEdge: GOLD, ribbonText: GREEN }
 };
-// The oak on white paper (inside the seal): green trunk, white branches on the gold crown.
-type OakInk = { crown: string; branch: string; trunk: string; accent: string };
+// The oak on white paper (inside the seal): green trunk, white branches on the gold crown. Gold on white turns pale
+// grey on a black-and-white printer and vanishes on a photocopy, so on paper the gold parts (crown, rays, field rows)
+// get a thin green `outline`; in colour it reads as a fine edge, in black and white it keeps the tree's shape.
+type OakInk = { crown: string; branch: string; trunk: string; accent: string; outline?: string };
 const PAPER_INK: Record<CrestTone, OakInk> = {
-  color: { crown: GOLD, branch: WHITE, trunk: GREEN, accent: GOLD },
+  color: { crown: GOLD, branch: WHITE, trunk: GREEN, accent: GOLD, outline: GREEN },
   mono: { crown: GREEN, branch: WHITE, trunk: GREEN, accent: GREEN },
-  reverse: { crown: GOLD, branch: WHITE, trunk: GREEN, accent: GOLD }
+  reverse: { crown: GOLD, branch: WHITE, trunk: GREEN, accent: GOLD, outline: GREEN }
 };
+// Outline width in the oak's own units (the seal draws the oak at 0.62, so ~1.9 seal units: ~0.2mm on a report card).
+const OAK_OUTLINE = 3;
 
 // Fonts: the app uses the site's loaded fonts; standalone files (print, merch) name the fonts directly.
 export type CrestFonts = "app" | "file";
@@ -135,6 +139,8 @@ function lightOak(ink: OakInk, { small = false, bold = false }: { small?: boolea
   const rows = small
     ? "M38 182Q100 164 162 182M60 198Q100 186 140 198"
     : "M40 180Q100 166 160 180M54 193Q100 182 146 193M70 205Q100 197 130 205";
+  const rowWidth = small ? 7 : bold ? 5.5 : 4.5;
+  const o = ink.outline;
   const trunk = small
     ? "M80 174C89 171 94 165 95 156C96 146 96 136 95.5 122H104.5C104 136 104 146 105 156C106 165 111 171 120 174Z"
     : bold
@@ -143,9 +149,10 @@ function lightOak(ink: OakInk, { small = false, bold = false }: { small?: boolea
   return (
     <g>
       {/* The field: open ground, ploughed into rows (drawn left to right, row by row, in the animation). */}
-      <path data-part="hill" d={rows} pathLength={1} fill="none" stroke={ink.accent} strokeWidth={small ? 7 : bold ? 5.5 : 4.5} strokeLinecap="round" />
+      {o ? <path data-part="hill" d={rows} pathLength={1} fill="none" stroke={o} strokeWidth={rowWidth + OAK_OUTLINE} strokeLinecap="round" /> : null}
+      <path data-part="hill" d={rows} pathLength={1} fill="none" stroke={ink.accent} strokeWidth={rowWidth} strokeLinecap="round" />
       {/* The light the oak gives off. */}
-      <g data-part="rays" fill={ink.accent}>
+      <g data-part="rays" fill={ink.accent} stroke={o ?? "none"} strokeWidth={o ? OAK_OUTLINE * 0.8 : undefined} strokeLinejoin="round">
         {halo(100, 92, 46, 34, 9, small ? 18 : bold ? 16 : 15, small ? [-145, -90, -35] : [-150, -120, -90, -60, -30], small ? 9 : bold ? 7 : 6).map((r) => (
           <path key={r.d} data-ray={r.order} d={r.d} />
         ))}
@@ -153,7 +160,7 @@ function lightOak(ink: OakInk, { small = false, bold = false }: { small?: boolea
       {/* The tree: the trunk rising out of the field with its roots spread, then the gold crown with its branches. */}
       <path data-part="trunk" d={trunk} fill={ink.trunk} />
       <g data-part="crown">
-        <path d={oak(100, 92, 46, 34, small ? 9 : 13, small ? 18 : 13)} fill={ink.crown} />
+        <path d={oak(100, 92, 46, 34, small ? 9 : 13, small ? 18 : 13)} fill={ink.crown} stroke={o ?? "none"} strokeWidth={o ? OAK_OUTLINE : undefined} strokeLinejoin="round" />
         {small ? null : (
           <path d="M100 126V96M100 116L84 101M100 111L116 96" fill="none" stroke={ink.branch} strokeWidth={bold ? 5.2 : 4.2} strokeLinecap="round" />
         )}

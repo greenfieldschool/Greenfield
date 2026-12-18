@@ -62,6 +62,7 @@ import {
   X,
   MapPinCheck,
   UserRoundCheck,
+  DoorOpen,
   type LucideIcon
 } from "lucide-react";
 import { LogoMark } from "@/components/ui/logo";
@@ -111,6 +112,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true, support: true },
       { href: "/admin/my-attendance", label: "Sign in / out", icon: MapPinCheck, support: true },
+      { href: "/admin/gate", label: "Learner gate", icon: DoorOpen, support: true, roles: ["security"] },
       { href: "/admin/messages", label: "Messages", icon: MessagesSquare, chatOnly: true },
       { href: "/admin/spending", label: "Spending requests", icon: HandCoins },
       { href: "/admin/policies", label: "School policies", icon: ScrollText, support: true }
@@ -123,6 +125,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/admin/management-pack", label: "Management pack", icon: BarChart3 },
       { href: "/admin/staff-attendance", label: "Staff attendance", icon: UserRoundCheck },
+      { href: "/admin/gate-register", label: "Learner gate register", icon: DoorOpen },
       { href: "/admin/inventory", label: "Inventory", icon: Boxes, excludes: ["/admin/inventory/report", "/admin/inventory/history"] },
       { href: "/admin/inventory/report", label: "Inventory report", icon: ClipboardList },
       { href: "/admin/inventory/history", label: "Inventory history", icon: History }
@@ -230,6 +233,9 @@ const SEGMENT_LABELS: Record<string, string> = {
   "management-pack": "Management pack",
   "my-attendance": "Sign in and out",
   "staff-attendance": "Staff attendance",
+  gate: "Learner gate",
+  "gate-register": "Learner gate register",
+  correct: "Correct a day",
   summary: "Summary",
   absences: "Absences & closed days",
   log: "Log",

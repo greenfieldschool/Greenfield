@@ -47,9 +47,10 @@ export default async function AdminHomePage() {
   const isAdmin = profile?.role === "super_admin" || profile?.role === "admin";
 
   // Support staff (clerk, security, cleaner): their own sign-in and a few links, nothing about learners or money.
+  // Security also gets the learner gate register link (the gate screen shows one learner at a time).
   if (isSupportRole(String(profile?.role ?? ""))) {
     const myToday = await loadMyToday(supabase, user.id, String(profile?.role));
-    return <SupportDashboard name={String(profile?.full_name ?? "")} myToday={myToday} />;
+    return <SupportDashboard name={String(profile?.full_name ?? "")} myToday={myToday} role={String(profile?.role ?? "")} />;
   }
   const today = lagosToday();
   const nowIso = new Date().toISOString();

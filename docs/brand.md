@@ -33,6 +33,8 @@ Download from the live site (vector SVG, transparent background, opens in Illust
 **Which version:** the crest with ribbon is the everyday mark (website, signs, letterheads, uniforms). The seal carries
 the name and is for official documents: "GREENFIELD SCHOOL" for the whole school, creche and primary, "GREENFIELD
 COLLEGE" for the secondary section. The shield only is for small spots and has no words, so it is the same for everyone.
+The seal's gold tree, rays and field rows have a thin green outline so the tree still shows when a report card or
+certificate is printed or photocopied in black and white. Keep the outline in any redraw.
 
 **Merch crest** is the same crest made bolder for small sizes: thicker edge, field rows and branches, longer rays and
 bigger ribbon words. Use it whenever the crest will be smaller than 75mm on fabric; above that, use the crest.
@@ -90,3 +92,19 @@ a step: crest → merch crest → shield only.
 - Don't retype the words or redraw the oak; always use the files above.
 - Don't put the school's name inside the shield; set it beside the crest, or use the seal.
 - Don't crop off the ribbon of the crest; use the shield-only file instead.
+
+## Earlier logos
+
+For the record only: don't use these on anything new. Files are in `docs/brand-history/`.
+
+- **Greenfield Comprehensive Schools badge** (the older of the two): an upright green oval with a bright yellow bar,
+  the letters GCS on a glossy tilted ellipse, and the words GREENFIELD COMPREHENSIVE SCHOOLS. Its motto was
+  **Knowledge is Light**, which the light oak carries on. `greenfield-comprehensive-badge.svg` and `.png` were redrawn
+  in Dec 2026 from a small cropped picture: the oval's top and bottom were completed from its measured shape, and the
+  lettering was redrawn by hand to match, so it is close to the original but not the original artwork. A `-flat`
+  version leaves out the glossy shine.
+- **Previous crest** (until Dec 2026): a white shield with the school's name, "Excellence in Character & Academics"
+  on a band, an oak in front of a rising sun, and the Knowledge is Light ribbon. Redrawn in
+  `src/app/design-preview/logo/before.tsx`.
+
+`logos-compared.png` sets them beside the light oak and the seal at full size, small and in black and white.

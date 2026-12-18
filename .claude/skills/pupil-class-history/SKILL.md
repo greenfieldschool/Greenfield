@@ -59,7 +59,9 @@ Locked/published results are results-and-reports: this never changes a score, a 
   messaging, class page, online classes, assignments) keep `students.class_id`.
 - The backfill never guesses a past term: two classes → no row + a conflict. Current open term: the class now is
   written and the conflict is still listed. Re-running only fills what is missing; admin fixes are never overwritten.
-- Leavers (withdrawn/transferred/graduated) keep their rows, so they stay on past report cards. `inactive`
+- Leavers (withdrawn/transferred/graduated) keep their rows, so they stay on past report cards. Since 20261218 they
+  also leave their class (`students.class_id` null) but `students_class_history` returns early for them, so the
+  row for the term they leave in stays and this term's report card still includes them. `inactive`
   (duplicate/test/other) records drop out of the current term and are skipped by the reader.
 - Never use this to move results between classes; locked results stay where they were recorded.
 

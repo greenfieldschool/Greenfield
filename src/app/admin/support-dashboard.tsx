@@ -1,14 +1,14 @@
 import Link from "next/link";
-import { BookOpen, CalendarCheck, ScrollText } from "lucide-react";
+import { BookOpen, CalendarCheck, DoorOpen, ScrollText } from "lucide-react";
 import UrlToast from "@/components/url-toast";
 import { PageHeader } from "@/components/ui/page-header";
 import { Alert } from "@/components/ui/alert";
 import type { MyToday } from "@/lib/staff-attendance";
 import { TodayCard } from "./my-attendance/today-card";
 
-// The dashboard for support staff (clerk, security, cleaner): their own sign-in and a few links, nothing about
-// learners, classes or money. See supportPrefixes in src/lib/route-access.ts.
-export default function SupportDashboard({ name, myToday }: { name: string; myToday: MyToday }) {
+// The dashboard for support staff (clerk, security, cleaner): their own sign-in and a few links (Security also gets
+// the learner gate register), nothing about learners, classes or money. See supportPrefixes in src/lib/route-access.ts.
+export default function SupportDashboard({ name, myToday, role }: { name: string; myToday: MyToday; role?: string }) {
   const first = name.trim().split(/\s+/)[0];
   const links = [
     { href: "/admin/my-attendance", label: "My sign-in record", hint: "Your days, times and any absences", icon: CalendarCheck },
@@ -24,6 +24,20 @@ export default function SupportDashboard({ name, myToday }: { name: string; myTo
       ) : (
         <TodayCard t={myToday} returnTo="/admin" />
       )}
+      {role === "security" ? (
+        <Link
+          href="/admin/gate"
+          className="flex items-center gap-4 rounded-2xl border border-brand-green-200 bg-brand-green-50 p-5 shadow-card transition hover:shadow-lift"
+        >
+          <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-green-700 text-white">
+            <DoorOpen className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <span>
+            <span className="block text-base font-semibold text-slate-900">Open the learner gate register</span>
+            <span className="block text-sm text-slate-600">Sign learners in when they arrive and out when they are collected.</span>
+          </span>
+        </Link>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-3">
         {links.map((l) => (
           <Link

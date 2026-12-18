@@ -19,6 +19,10 @@ export function isSupportRole(role: string | null | undefined) {
 /** Every /admin page support staff may open. Keep in step with `support: true` nav items in AdminShell. */
 export const supportPrefixes = ["/admin/my-attendance", "/admin/policies", "/admin/learn", "/admin/profile", "/admin/change-password"];
 
+// The learner gate register screen (18 Dec 2026): Security accounts and admins only. No other staff or support role.
+// Keep in step with the `roles: ["security"]` gate item in AdminShell and is_gate_operator() in SQL.
+export const gatePrefixes = ["/admin/gate"];
+
 // Keep in step with `adminOnly` items in src/app/admin/AdminShell.tsx (and with RLS).
 export const adminOnlyPrefixes = [
   "/admin/users",
@@ -38,7 +42,8 @@ export const adminOnlyPrefixes = [
   "/admin/students/class-history",
   "/admin/inventory",
   "/admin/spending/settings",
-  "/admin/staff-attendance"
+  "/admin/staff-attendance",
+  "/admin/gate-register"
 ];
 
 // Results: admins and teachers only (front desk and nurse have no access to result sheets).
@@ -98,6 +103,9 @@ export function decideAccess(path: string, signedIn: boolean, role: string | nul
   const isAdmin = role === "super_admin" || role === "admin";
 
   if (area === "admin") {
+    if (gatePrefixes.some((p) => under(path, p))) {
+      return isAdmin || role === "security" ? { action: "allow" } : { action: "redirect", to: "/admin" };
+    }
     if (isSupportRole(role)) {
       if (path === "/admin" || supportPrefixes.some((p) => under(path, p))) return { action: "allow" };
       return { action: "redirect", to: "/admin" };

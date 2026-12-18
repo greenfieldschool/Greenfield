@@ -14,6 +14,12 @@ ui-ux-design; for certificate/report card content, results-and-reports.
   everywhere at once, mid-term, at their request): a gold oak giving off five rays of light, a white trunk with spread
   roots rising from three gold field rows, on a green shield with a gold edge and a thin white inner line, with the
   "Knowledge is Light" ribbon. Brief and proposal: `docs/crest-brief.md`, `docs/proposals/greenfield-crest-proposal.pdf`.
+  The proposal PDF is printed from the dev-only page `/design-preview/crest-proposal` (drawn from the live crest code,
+  so it always matches the site). To update it: edit that page, run the dev server, then
+  `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer
+  --run-all-compositor-stages-before-draw --virtual-time-budget=20000 --print-to-pdf=docs/proposals/greenfield-crest-proposal.pdf
+  http://localhost:3005/design-preview/crest-proposal`, and read every page of the PDF (10 A4 pages; nothing may run into
+  the footer).
 - `src/components/ui/logo.tsx`: the one drawing, as plain SVG.
   - `CREST`: the name and motto words. The name is never inside the shield; it goes beside the crest or round the seal.
   - `SECTION_WORD` / `crestWord(section)` / `schoolName(section)`: secondary = COLLEGE, creche and primary = SCHOOL
@@ -22,7 +28,10 @@ ui-ux-design; for certificate/report card content, results-and-reports.
   - `crestShapes({ words, ribbonId, tone, fonts, detail })`: the shield; `words` adds the ribbon. Without words it is
     the simplified mark (no branches, three rays, two rows, edge 9).
   - `sealShapes({ uid, tone, fonts, section })`: the round seal (name over the top, motto round the bottom, two stars,
-    the oak on white in the middle).
+    the oak on white in the middle). On white, the gold crown, rays and field rows get a thin green outline
+    (`PAPER_INK.outline`, `OAK_OUTLINE` = 3 oak units): gold on white goes pale grey on a black-and-white printer and
+    vanishes on a photocopy, and parents print report cards in black and white. Test any seal change with
+    `filter: grayscale(1)` and `grayscale(1) contrast(5)`.
   - Components: `Crest` (shield + ribbon, `CREST_VIEWBOX`, ratio 236/168 ≈ 1.4), `Seal` (square, `SEAL_VIEWBOX`),
     `LogoMark` (`MARK_VIEWBOX`, ratio 212/168 ≈ 1.26), `Logo` (mark + "Greenfield" + subtitle), `CrestLockup` (logins).
   - `detail="merch"`: bolder shield with ribbon for small embroidery (edge 8, thicker rows/branches, longer rays,
@@ -31,6 +40,8 @@ ui-ux-design; for certificate/report card content, results-and-reports.
 - `src/lib/crest-svg.ts` + `src/app/brand/[file]/route.ts`: print files at `/brand/<name>.svg` (`CREST_FILES`:
   `greenfield-crest*`, `greenfield-seal*`, `greenfield-college-seal*`, `greenfield-mark*`), made by a small
   JSX→SVG serializer. `docs/brand.md`: the brand sheet for printers. Keep it in step with `CREST_FILES`.
+  `docs/brand-history/`: the earlier logos (the Greenfield Comprehensive Schools oval badge, where "Knowledge is
+  Light" comes from) and a side-by-side of all of them; see "Earlier logos" in `docs/brand.md`.
   (The old `greenfield-college-crest*` files are gone: the shield has no name, so the college has its own seal.)
 - `src/components/app-icon-art.tsx` (`IconArt`): browser tab, Apple and home-screen icons, from `crestShapes`.
 - Dev-only previews: `/design-preview/logo` (every size, seals, icons, loader, a certificate, the previous crest in

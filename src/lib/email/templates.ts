@@ -4,7 +4,7 @@ import { sign } from "./secret";
 // The school's email: one simple layout for every kind (works in Gmail, Outlook and phone mail apps: tables, inline
 // styles, no images to download), plus a plain-text version.
 
-export type EmailCategory = "notification" | "message" | "announcement" | "test" | "spending" | "exam";
+export type EmailCategory = "notification" | "message" | "announcement" | "test" | "spending" | "exam" | "results";
 
 export type OutboxRow = {
   id: string;
@@ -24,7 +24,8 @@ const WHY: Record<EmailCategory, string> = {
   announcement: "You get these because school announcement emails are on for your Greenfield School portal account.",
   test: "This is a test email sent by a Greenfield School admin.",
   spending: "You get these because you take part in spending requests on the Greenfield School staff dashboard.",
-  exam: "You get these because you set exam questions on the Greenfield School staff dashboard."
+  exam: "You get these because you set exam questions on the Greenfield School staff dashboard.",
+  results: "You get these because you sign results for a class on the Greenfield School staff dashboard."
 };
 
 const BUTTON: Record<EmailCategory, string> = {
@@ -33,7 +34,8 @@ const BUTTON: Record<EmailCategory, string> = {
   announcement: "Read on the portal",
   test: "Open the portal",
   spending: "Open the request",
-  exam: "Open the test"
+  exam: "Open the test",
+  results: "Open the staff dashboard"
 };
 
 function esc(s: string) {
@@ -81,7 +83,7 @@ export function renderEmail(row: OutboxRow) {
 <td style="padding-right:12px;vertical-align:middle;"><img src="${SITE_URL}/app-icon/192" width="44" height="44" alt="Greenfield crest" style="display:block;border:0;border-radius:10px;"></td>
 <td style="vertical-align:middle;">
 <span style="color:#ffffff;font-size:18px;font-weight:bold;letter-spacing:.2px;">Greenfield School</span>
-<span style="color:#EDC54C;font-size:12px;display:block;margin-top:2px;text-transform:uppercase;letter-spacing:1px;">${row.category === "announcement" ? "School announcement" : row.category === "message" ? "New message" : row.category === "spending" || row.category === "exam" ? "Staff dashboard" : "Parent portal"}</span>
+<span style="color:#EDC54C;font-size:12px;display:block;margin-top:2px;text-transform:uppercase;letter-spacing:1px;">${row.category === "announcement" ? "School announcement" : row.category === "message" ? "New message" : row.category === "spending" || row.category === "exam" || row.category === "results" ? "Staff dashboard" : "Parent portal"}</span>
 </td></tr></table>
 </td></tr>
 <tr><td style="padding:24px;">

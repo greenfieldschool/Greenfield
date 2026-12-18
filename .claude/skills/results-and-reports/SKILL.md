@@ -86,6 +86,24 @@ description: Use for anything about academic results, result sheet columns, welf
   Certificates page card. `school_settings.head_teacher_id` is no longer used. Test:
   `node result-signing-pglite-test.mjs <schema.sql> <migration>` (this folder, with `pglite-full-schema.mjs` and
   `pglite-split.mjs` from the supabase-migration skill beside it).
+- **Signing stays deliberate** (school request "signatures automatically on result sheets and certificates",
+  decided 18 Dec 2026): never print a signature the person didn't give on Sign results. A signature attests the
+  results were checked; auto-stamping would put it on cards the signer never saw and on cards changed since. One
+  press already signs every ready class (all ticked by default). Instead of automation:
+  - Reminders (20261218e): `result_signing_reminders_run()` (pg_cron `result-signing-reminders`, weekdays 06:15 UTC)
+    emails each person once, category `results` (own switch `email_preferences.results`): final + unsigned classes on
+    their line at most every 3 days; "save your signature" weekly when they hold a line but have none. Last sent per
+    person and term in `result_signing_reminders` (server only). Term = `result_signing_current_term()`.
+    What each person is told is worked out in one place, `result_signing_reminder_for(user, term)`. Out-of-date
+    reminders are stopped (decided 18 Dec 2026): triggers on `result_signoffs`, `staff_signatures`,
+    `teacher_class_assignments`, `result_signatories`, `result_sheet_locks`, `result_publications` and
+    `classes.active` call `result_signing_reminders_refresh(users)`, which cancels a waiting email ("No longer
+    needed") or replaces it with a corrected one. They exit at once when no results email is waiting, and swallow
+    their own errors so they can never block signing. Sent emails can't be recalled.
+  - Settings > Results and certificates warns about people who sign with no saved signature, classes with several
+    class teachers (any one can sign the line), and classes with no class teacher or no head.
+  - Live data on 18 Dec 2026: 10 of 17 class teachers and the secondary Principal had no saved signature; JSS and
+    SSS classes had 3 to 5 "class teachers" each (subject teachers entered as class teachers).
 - **Who may view report cards** (20261211_report_card_viewers.sql, school decision 11 Dec 2026): admins and the class
   teacher prepare and publish; teachers who teach a subject in the class and the class's Head Teacher/Principal may
   **view and print** its report cards, certificates and Published results, nothing more. The database decides:

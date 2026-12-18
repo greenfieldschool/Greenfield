@@ -13,7 +13,7 @@ import { buttonClasses } from "@/components/ui/button";
 
 type Uploaded = { path: string; hash: string; previewUrl: string | null; isPdf: boolean; name: string };
 
-async function shrinkPhoto(file: File): Promise<Blob | null> {
+export async function shrinkPhoto(file: File): Promise<Blob | null> {
   if (file.size <= 400 * 1024 && /^image\/(jpeg|png|webp)$/.test(file.type)) return file;
   try {
     const bitmap = await createImageBitmap(file);

@@ -53,14 +53,19 @@ numbers, adding pupils, the duplicate check before adding, and portal accounts a
 - Permanent delete only by a developer, on an admin's request with a reason, and only for `inactive` +
   Duplicate/Test record + nothing attached, with the name typed to confirm. Everything else stays deactivated, which
   is safe.
-- Inactive records leave their class (`class_id` null, remembered) so every class roster, register, result sheet
-  and report drops them with no query changes; reactivation restores the class. Their row for the current term in
+- Every off-roll status leaves its class (`class_id` null, the class remembered in `class_before_deactivation`), so
+  every class roster, register, gate register and new result sheet drops them with no query changes; reactivation
+  restores the class. Since 20261218 this includes leavers (withdrawn, transferred, graduated): the school asked for
+  graduates and leavers to stop appearing in classes. Trigger `students_offroll_no_class` refuses a class on an
+  off-roll record ("Reactivate them on their page first"); the pupil page disables the class select and shows
+  "Was in <class>".
+- Inactive records: their row for the current term in the class history goes too. Their row for the current term in
   the class history goes too (the `students_class_history` trigger), and `class_members_in_term` skips `inactive`
   records for past terms (pupil-class-history skill).
 - `student_usage_unchecked` (the one skip list; `student_usage` is its admin-only wrapper, 20261118) also skips
   `student_class_terms` and `student_class_term_conflicts` (20261118b): class history alone doesn't stop a
-  duplicate or test record from being deleted (it is deleted with it; the change log keeps the name). Leavers keep their class so past
-  report cards still include them.
+  duplicate or test record from being deleted (it is deleted with it; the change log keeps the name). Leavers keep their class-history rows
+  (`student_class_terms`), including the term they leave in, so past and this term's report cards still include them.
 - Status selects in edit forms (pupil page, class page grid) only offer applied / enrolled / active; off-roll
   pupils show their status read-only with Reactivate.
 

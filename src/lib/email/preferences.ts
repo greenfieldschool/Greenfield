@@ -8,15 +8,17 @@ export const CATEGORY_LABEL: Record<Exclude<EmailCategory, "test">, string> = {
   message: "new message emails",
   announcement: "school announcement emails",
   spending: "spending request emails",
-  exam: "exam question emails"
+  exam: "exam question emails",
+  results: "reminders to sign results"
 };
 
-const COLUMN: Record<Exclude<EmailCategory, "test">, "notifications" | "messages" | "announcements" | "spending" | "exams"> = {
+const COLUMN: Record<Exclude<EmailCategory, "test">, "notifications" | "messages" | "announcements" | "spending" | "exams" | "results"> = {
   notification: "notifications",
   message: "messages",
   announcement: "announcements",
   spending: "spending",
-  exam: "exams"
+  exam: "exams",
+  results: "results"
 };
 
 export function readUnsubscribe(params: { u?: string | null; c?: string | null; s?: string | null }) {

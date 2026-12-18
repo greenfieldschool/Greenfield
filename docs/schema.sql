@@ -22954,3 +22954,1640 @@ end;
 $$;
 
 notify pgrst, 'reload schema';
+
+-- ===== From migrations/20261218_leavers_leave_class.sql =====
+-- Learners who have left (graduated, left the school, moved to another school) leave their class.
+--
+-- Before: only deactivated records (duplicate / test / other) left their class. Graduates and leavers kept
+-- class_id, so they still showed on class lists, registers, messaging and every other "class as it is today" list.
+-- Now: marking a learner as graduated / left / moved takes them out of their class and remembers the class
+-- (class_before_deactivation), the same as deactivated records. Reactivating puts them back.
+--
+-- Past report cards and result sheets are not affected: they read the term-by-term class history
+-- (student_class_terms), and a leaver's rows there are kept, including the row for the term they left in.
+--
+-- Also: a learner who has left can't be put in a class (reactivate them first), and the 16 leavers still in a
+-- class today are taken out (their class is remembered on their record).
+--
+-- Run AFTER 20261215c_subject_sections.sql. Safe to run twice. The SQL editor may warn about "destructive
+-- operations" because triggers are dropped and created again; that is expected.
+
+-- ---------------------------------------------------------------------------------------------------------------
+
+-- 1. Leaving takes the learner out of their class (all reasons, not only inactive).
+create or replace function public.deactivate_student(
+  p_student uuid,
+  p_reason text,
+  p_other text default null,
+  p_kept uuid default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  s record;
+  k record;
+  v_to text;
+  v_other text := nullif(trim(coalesce(p_other, '')), '');
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can deactivate pupils';
+  end if;
+  if p_reason is null or p_reason not in ('duplicate','test_record','left_school','transferred','graduated','other') then
+    raise exception 'Choose a reason from the list';
+  end if;
+  if p_reason = 'other' and v_other is null then
+    raise exception 'Type the reason when you choose Other';
+  end if;
+  if p_reason <> 'other' then
+    v_other := null;
+  end if;
+
+  select * into s from public.students where id = p_student for update;
+  if not found then
+    raise exception 'This pupil record no longer exists';
+  end if;
+  if s.deactivated_at is not null or s.status::text in ('graduated','withdrawn','transferred','inactive') then
+    raise exception 'This pupil is already marked as %. Reactivate them first to change the reason.', s.status::text;
+  end if;
+
+  if p_reason = 'duplicate' then
+    if p_kept is null then
+      raise exception 'Choose the record to keep';
+    end if;
+    if p_kept = p_student then
+      raise exception 'Choose a different record to keep';
+    end if;
+    select * into k from public.students where id = p_kept;
+    if not found then
+      raise exception 'The record to keep no longer exists';
+    end if;
+    if k.deactivated_at is not null or k.status::text in ('graduated','withdrawn','transferred','inactive') then
+      raise exception 'The record to keep is itself deactivated. Choose the pupil''s current record.';
+    end if;
+    insert into public.student_guardians (student_id, guardian_id, relationship, is_primary)
+    select p_kept, sg.guardian_id, sg.relationship, false
+    from public.student_guardians sg
+    where sg.student_id = p_student
+    on conflict do nothing;
+  else
+    p_kept := null;
+  end if;
+
+  v_to := case p_reason
+    when 'left_school' then 'withdrawn'
+    when 'transferred' then 'transferred'
+    when 'graduated' then 'graduated'
+    else 'inactive'
+  end;
+
+  perform set_config('app.student_status_change', 'on', true);
+  update public.students
+     set status = v_to::public.student_status,
+         status_before_deactivation = s.status::text,
+         class_id = null,
+         class_before_deactivation = s.class_id,
+         deactivation_reason = p_reason,
+         deactivation_note = v_other,
+         deactivated_at = now(),
+         deactivated_by = auth.uid(),
+         duplicate_of = p_kept
+   where id = p_student;
+  perform set_config('app.student_status_change', 'off', true);
+
+  insert into public.student_status_log
+    (student_id, student_name, admission_number, action, reason, reason_other, kept_student_id, status_from, status_to, done_by, done_by_name)
+  values
+    (p_student, trim(concat_ws(' ', s.first_name, s.last_name)), s.admission_number, 'deactivated', p_reason, v_other,
+     p_kept, s.status::text, v_to, auth.uid(), public.student_log_actor_name());
+end;
+$$;
+
+revoke all on function public.deactivate_student(uuid, text, text, uuid) from public, anon;
+grant execute on function public.deactivate_student(uuid, text, text, uuid) to authenticated;
+
+-- 2. The class history keeps a leaver's row for the term they leave in (they were in that class this term).
+--    Only deactivated records (inactive) drop out of the current term, as before.
+create or replace function public.students_class_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  t uuid := public.current_academic_term_id();
+  cur record;
+  v_source text;
+  v_term_name text;
+begin
+  if t is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and new.class_id is not distinct from old.class_id then
+    return new;
+  end if;
+  if tg_op = 'INSERT' and new.class_id is null then
+    return new;
+  end if;
+  -- Leaving the school: the class they were in this term stays in their history.
+  if tg_op = 'UPDATE' and new.class_id is null and new.status::text in ('graduated','withdrawn','transferred') then
+    return new;
+  end if;
+
+  v_source := coalesce(nullif(current_setting('app.class_history_source', true), ''),
+                       case when tg_op = 'INSERT' then 'new pupil' else 'class change' end);
+
+  select * into cur from public.student_class_terms where student_id = new.id and academic_term_id = t;
+
+  if public.class_term_closed(t, cur.class_id) or public.class_term_closed(t, new.class_id) then
+    if cur.id is not null or new.class_id is not null then
+      select name into v_term_name from public.academic_terms where id = t;
+      insert into public.student_class_term_log
+        (student_id, student_name, academic_term_id, term_name, from_class_id, from_class_name, to_class_id, to_class_name, source, note, done_by, done_by_name)
+      values (new.id, trim(concat_ws(' ', new.first_name, new.last_name)), t, v_term_name,
+              cur.class_id, cur.class_name, cur.class_id, cur.class_name, v_source,
+              'Class changed to ' || coalesce((select name from public.classes where id = new.class_id), 'no class')
+                || ', but ' || coalesce(v_term_name, 'this term') || ' is closed (ended or results published), so its record is kept. The new class counts from the next term.',
+              auth.uid(), coalesce(public.student_log_actor_name(), 'System'));
+    end if;
+    return new;
+  end if;
+
+  if new.class_id is not null and not exists (select 1 from public.student_class_terms where academic_term_id = t) then
+    perform public.snapshot_class_term(t, 'term start');
+  end if;
+
+  perform public.write_student_class_term(new.id, t, new.class_id, v_source, null);
+  return new;
+end;
+$$;
+
+revoke all on function public.students_class_history() from public, anon, authenticated;
+
+-- 3. A learner who has left can't be put in a class (reactivate them first).
+create or replace function public.students_offroll_no_class()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.class_id is not null
+     and new.status::text in ('graduated','withdrawn','transferred','inactive')
+     and (tg_op = 'INSERT' or new.class_id is distinct from old.class_id or new.status is distinct from old.status) then
+    raise exception 'This learner has left the school, so they can''t be in a class. Reactivate them on their page first.';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.students_offroll_no_class() from public, anon, authenticated;
+
+drop trigger if exists students_offroll_no_class on public.students;
+create trigger students_offroll_no_class
+  before insert or update of class_id, status on public.students
+  for each row execute function public.students_offroll_no_class();
+
+-- 4. Leavers still in a class today leave it; the class is remembered on their record.
+--    (The class-history trigger keeps their term rows: see 2.)
+update public.students
+   set class_before_deactivation = class_id,
+       class_id = null
+ where status::text in ('graduated','withdrawn','transferred')
+   and class_id is not null;
+
+-- ===== From migrations/20261218b_staff_location_tighter.sql =====
+-- Sign-ins must come from a sharp location reading (school request, 18 Dec 2026).
+--
+-- Since 15 Dec, sign-ins outside the compound are refused. But a phone that can only tell where it is to within
+-- 100-200 m could still be accepted, and 7 sign-ins were 106-143 m from the building. Now:
+--   * a reading is accepted only when the phone knows where it is to within 50 m (the page waits a few seconds for
+--     a sharp reading first), otherwise the person is asked to turn on precise location and step outside;
+--   * the check lives in one place, school_place_checked(), used by staff sign-in and the learner gate register.
+-- The distance that counts as "at school" is still set per building by an admin (Staff attendance > Settings);
+-- the settings page now has "Check this spot" to walk the compound and set it.
+--
+-- Run AFTER 20261218_leavers_leave_class.sql. Safe to run twice.
+
+-- ---------------------------------------------------------------------------------------------------------------
+
+-- Where a reading is, checked against the school's rules; raises a plain message when it can't be accepted.
+-- 'not_checked' (no building set up yet) is still accepted, as before.
+create or replace function public.school_place_checked(
+  p_lat double precision, p_lng double precision, p_accuracy double precision,
+  out place text, out distance_m integer, out accuracy_m integer, out site_id uuid, out site_name text
+)
+returns record
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  loc record;
+begin
+  select * into loc from public.staff_place_of(p_lat, p_lng, p_accuracy);
+  place := loc.place;
+  distance_m := loc.distance_m;
+  accuracy_m := loc.accuracy_m;
+  site_id := loc.site_id;
+  site_name := loc.site_name;
+
+  if place = 'no_location' then
+    raise exception 'The location is needed to sign in or out. Allow location for this site in the browser and try again. If the phone can''t get a location, ask an admin to record the time.';
+  end if;
+  if place in ('on_site', 'away') and (accuracy_m is null or accuracy_m > 50) then
+    raise exception 'The phone can only tell where it is to within % m; the school needs 50 m or better. Turn on precise location (GPS), step outside the building for a moment and try again.',
+      coalesce(accuracy_m::text, 'an unknown number of');
+  end if;
+  if place = 'away' then
+    raise exception 'This phone is % m from %. Signing in and out only works inside the school compound.',
+      distance_m, site_name;
+  end if;
+end;
+$$;
+
+revoke all on function public.school_place_checked(double precision, double precision, double precision) from public, anon, authenticated;
+
+create or replace function public.staff_sign(p_action text, p_lat double precision default null,
+                                             p_lng double precision default null, p_accuracy double precision default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me uuid := auth.uid();
+  now_at timestamptz := now();
+  today date := (now() at time zone 'Africa/Lagos')::date;
+  loc record;
+  due record;
+  row_ public.staff_attendance;
+begin
+  if me is null or not coalesce(public.is_any_staff(), false) then
+    raise exception 'Only staff can sign in here.';
+  end if;
+  if p_action not in ('in', 'out') then
+    raise exception 'Choose sign in or sign out.';
+  end if;
+  -- Only inside the compound, from a sharp reading (refuses with a message otherwise).
+  select * into loc from public.school_place_checked(p_lat, p_lng, p_accuracy);
+
+  select * into row_ from public.staff_attendance where user_id = me and work_date = today for update;
+
+  if p_action = 'in' then
+    if row_.id is not null then
+      raise exception 'You already signed in today at %.', to_char(row_.signed_in_at at time zone 'Africa/Lagos', 'FMHH12:MI am');
+    end if;
+    select * into due from public.staff_due_times(me, today);
+    insert into public.staff_attendance (user_id, staff_name, work_date, signed_in_at, in_place, in_distance_m, in_accuracy_m,
+                                         in_site_id, hours_group, due_in, due_out)
+    values (me, public.staff_name_of(me), today, now_at, loc.place, loc.distance_m, loc.accuracy_m, loc.site_id,
+            due.hours_group, due.due_in, due.due_out)
+    returning * into row_;
+    update public.staff_attendance_settings set counting_from = today where id and counting_from is null;
+  else
+    if row_.id is null then
+      raise exception 'You haven''t signed in today. Sign in first; an admin can correct the time if you arrived earlier.';
+    end if;
+    if row_.signed_out_at is not null then
+      perform public.staff_attendance_log('signed_out_again', me, today,
+        jsonb_build_object('earlier_sign_out', row_.signed_out_at), null);
+    end if;
+    update public.staff_attendance
+       set signed_out_at = now_at, out_place = loc.place, out_distance_m = loc.distance_m,
+           out_accuracy_m = loc.accuracy_m, out_site_id = loc.site_id
+     where id = row_.id
+    returning * into row_;
+  end if;
+
+  return jsonb_build_object(
+    'action', p_action,
+    'at', case when p_action = 'in' then row_.signed_in_at else row_.signed_out_at end,
+    'place', loc.place,
+    'distance_m', loc.distance_m,
+    'site_name', loc.site_name
+  );
+end;
+$$;
+
+revoke all on function public.staff_sign(text, double precision, double precision, double precision) from public, anon;
+grant execute on function public.staff_sign(text, double precision, double precision, double precision) to authenticated;
+
+-- ===== From migrations/20261218c_expenses_bank_cash.sql =====
+-- Expenses: bank and cash, cheque numbers, receipts, edits with a history, and a cash book (school request,
+-- 18 Dec 2026: "Adjustment/upgrade of the expense management section").
+--
+-- * Every expense says where the money came from: Bank or Cash (paid_from), and how (transfer, cheque, POS/card,
+--   direct debit, or cash). A cheque payment needs its cheque number. Existing records are filled in from their
+--   method where it is clear (CASH -> cash, POS -> bank); the others show "Not stated" until an admin edits them.
+-- * The year and term are worked out from the date (the term that covers it, or the term just before it in a
+--   holiday), unless the admin picks a term.
+-- * Expenses are saved and changed only through finance_save_expense(): admins only, a reason for every change, and
+--   each change kept in finance_expense_events (who, when, what changed from and to). Voiding is logged there too.
+-- * Receipts and other evidence go in a private "expense-files" store that only admins can open.
+-- * A cash book: opening balance, cash drawn from the bank, cash received, cash paid into the bank and cash counts
+--   (finance_cash_entries). The book also reads cash fee payments, cash expenses and spending requests paid in cash
+--   (and the change returned), so nothing is typed twice.
+-- * A starting list of expense categories (budget sectors), added only where the name is new.
+--
+-- Run AFTER 20261218b_staff_location_tighter.sql. Safe to run twice. The SQL editor may warn about "destructive
+-- operations" because policies, triggers and functions are dropped and created again; that is expected.
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 1. New details on each expense
+
+alter table public.finance_expenses add column if not exists paid_from text;
+alter table public.finance_expenses add column if not exists cheque_number text;
+alter table public.finance_expenses add column if not exists remarks text;
+alter table public.finance_expenses add column if not exists updated_by uuid references auth.users(id) on delete set null;
+
+alter table public.finance_expenses drop constraint if exists finance_expenses_paid_from_check;
+alter table public.finance_expenses add constraint finance_expenses_paid_from_check
+  check (paid_from is null or paid_from in ('bank', 'cash'));
+alter table public.finance_expenses drop constraint if exists finance_expenses_cheque_check;
+alter table public.finance_expenses add constraint finance_expenses_cheque_check
+  check (cheque_number is null or paid_from = 'bank');
+
+create index if not exists finance_expenses_paid_from_idx on public.finance_expenses (paid_from, spent_at);
+create index if not exists finance_expenses_category_idx on public.finance_expenses (category_id, spent_at);
+
+-- Where the money came from, read from the method when nobody said (spending requests, older records).
+create or replace function public.expense_paid_from_of(p_method text)
+returns text
+language sql
+immutable
+as $$
+  select case
+    when lower(btrim(coalesce(p_method, ''))) = 'cash' then 'cash'
+    when lower(btrim(coalesce(p_method, ''))) in ('pos', 'transfer', 'cheque', 'direct_debit', 'bank', 'bank_app', 'paystack', 'bank transfer')
+      then 'bank'
+    else null
+  end;
+$$;
+
+-- The term an expense belongs to: the one covering its date (Lagos), else the latest term that had started.
+create or replace function public.expense_term_for(p_at timestamptz)
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select id from (
+    select t.id, 0 as pick, t.starts_on
+      from public.academic_terms t
+     where (p_at at time zone 'Africa/Lagos')::date between t.starts_on and t.ends_on
+    union all
+    select t.id, 1, t.starts_on
+      from public.academic_terms t
+     where t.starts_on <= (p_at at time zone 'Africa/Lagos')::date
+  ) x
+  order by pick, starts_on desc nulls last
+  limit 1;
+$$;
+
+create or replace function public.finance_expenses_fill()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.paid_from is null then
+    new.paid_from := public.expense_paid_from_of(new.method);
+  end if;
+  if new.academic_term_id is null and new.spent_at is not null then
+    new.academic_term_id := public.expense_term_for(new.spent_at);
+  end if;
+  if new.academic_term_id is not null then
+    new.academic_year_id := coalesce((select academic_year_id from public.academic_terms where id = new.academic_term_id), new.academic_year_id);
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.finance_expenses_fill() from public, anon, authenticated;
+revoke all on function public.expense_term_for(timestamptz) from public, anon;
+grant execute on function public.expense_term_for(timestamptz) to authenticated;
+
+drop trigger if exists finance_expenses_fill on public.finance_expenses;
+create trigger finance_expenses_fill
+  before insert or update of paid_from, method, spent_at, academic_term_id on public.finance_expenses
+  for each row execute function public.finance_expenses_fill();
+
+-- Existing records: where the money came from, when the method says so.
+update public.finance_expenses
+   set paid_from = public.expense_paid_from_of(method)
+ where paid_from is null and public.expense_paid_from_of(method) is not null;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 2. History of every expense (created, edited, voided)
+
+create table if not exists public.finance_expense_events (
+  id uuid primary key default gen_random_uuid(),
+  expense_id uuid not null references public.finance_expenses(id) on delete restrict,
+  action text not null check (action in ('created', 'edited', 'voided')),
+  changes jsonb not null default '{}'::jsonb,
+  reason text,
+  done_by uuid references auth.users(id) on delete set null,
+  done_by_name text,
+  created_at timestamptz not null default now()
+);
+create index if not exists finance_expense_events_expense_idx on public.finance_expense_events (expense_id, created_at desc);
+
+alter table public.finance_expense_events enable row level security;
+drop policy if exists finance_expense_events_admin_read on public.finance_expense_events;
+create policy finance_expense_events_admin_read on public.finance_expense_events
+  for select to authenticated using (( select coalesce(public.is_admin(), false) ));
+revoke insert, update, delete, truncate on public.finance_expense_events from anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 3. Saving an expense (new or changed): the only way in for people
+
+create or replace function public.finance_save_expense(p_id uuid, p jsonb, p_reason text default null)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  old_row public.finance_expenses;
+  new_id uuid;
+  v_paid_from text := nullif(btrim(coalesce(p->>'paid_from', '')), '');
+  v_method text := nullif(btrim(coalesce(p->>'method', '')), '');
+  v_cheque text := nullif(btrim(coalesce(p->>'cheque_number', '')), '');
+  v_category uuid := nullif(p->>'category_id', '')::uuid;
+  v_description text := nullif(btrim(coalesce(p->>'description', '')), '');
+  v_vendor text := nullif(btrim(coalesce(p->>'vendor_name', '')), '');
+  v_remarks text := nullif(btrim(coalesce(p->>'remarks', '')), '');
+  v_reference text := nullif(btrim(coalesce(p->>'reference', '')), '');
+  v_currency text := upper(coalesce(nullif(btrim(p->>'currency'), ''), 'NGN'));
+  v_amount numeric;
+  v_spent timestamptz;
+  v_term uuid := nullif(p->>'academic_term_id', '')::uuid;
+  v_file text := nullif(btrim(coalesce(p->>'attachment_path', '')), '');
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_changes jsonb := '{}'::jsonb;
+  k text;
+  after_row public.finance_expenses;
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can record or change expenses.';
+  end if;
+
+  begin
+    v_amount := round((p->>'amount')::numeric, 2);
+  exception when others then
+    raise exception 'Enter the amount as a number.';
+  end;
+  if v_amount is null or v_amount <= 0 or v_amount > 1000000000 then
+    raise exception 'Enter an amount greater than zero.';
+  end if;
+  begin
+    v_spent := (p->>'spent_at')::timestamptz;
+  exception when others then
+    raise exception 'Enter the date the money was spent.';
+  end;
+  if v_spent is null then
+    raise exception 'Enter the date the money was spent.';
+  end if;
+  if v_spent > now() + interval '1 day' then
+    raise exception 'The date can''t be in the future.';
+  end if;
+  if v_currency not in ('NGN', 'USD', 'GBP', 'EUR') then
+    raise exception 'Choose a currency from the list.';
+  end if;
+  if v_paid_from is null or v_paid_from not in ('bank', 'cash') then
+    raise exception 'Choose where the money came from: Bank or Cash.';
+  end if;
+  if v_paid_from = 'cash' then
+    v_method := 'cash';
+    v_cheque := null;
+  elsif v_method is null or v_method not in ('transfer', 'cheque', 'pos', 'direct_debit') then
+    raise exception 'Choose how the bank paid: transfer, cheque, POS or card, or direct debit.';
+  end if;
+  if v_method = 'cheque' and v_cheque is null then
+    raise exception 'Enter the cheque number.';
+  end if;
+  if v_method <> 'cheque' then
+    v_cheque := null;
+  end if;
+  if v_category is null or not exists (select 1 from public.expense_categories where id = v_category) then
+    raise exception 'Choose a category.';
+  end if;
+  if v_description is null then
+    raise exception 'Say what the money was spent on.';
+  end if;
+  if v_term is not null and not exists (select 1 from public.academic_terms where id = v_term) then
+    raise exception 'Choose a term from the list.';
+  end if;
+  if v_file is not null and v_file not like 'expenses/%' then
+    raise exception 'The supporting document could not be attached. Upload it again.';
+  end if;
+  if length(coalesce(v_description, '')) > 500 or length(coalesce(v_remarks, '')) > 1000
+     or length(coalesce(v_vendor, '')) > 200 or length(coalesce(v_cheque, '')) > 40 or length(coalesce(v_reference, '')) > 120 then
+    raise exception 'One of the boxes is too long. Shorten it and try again.';
+  end if;
+
+  if p_id is null then
+    insert into public.finance_expenses
+      (category_id, vendor_name, description, amount, currency, method, paid_from, cheque_number, reference,
+       remarks, spent_at, academic_term_id, attachment_path, created_by)
+    values
+      (v_category, v_vendor, v_description, v_amount, v_currency, v_method, v_paid_from, v_cheque, v_reference,
+       v_remarks, v_spent, v_term, v_file, auth.uid())
+    returning id into new_id;
+    insert into public.finance_expense_events (expense_id, action, changes, reason, done_by, done_by_name)
+    values (new_id, 'created', '{}'::jsonb, null, auth.uid(), public.student_log_actor_name());
+    return new_id;
+  end if;
+
+  select * into old_row from public.finance_expenses where id = p_id for update;
+  if not found then
+    raise exception 'This expense no longer exists.';
+  end if;
+  if old_row.voided_at is not null then
+    raise exception 'This expense was voided, so it can''t be changed.';
+  end if;
+  if old_row.spending_request_id is not null then
+    raise exception 'This expense came from a spending request. Correct it on the request so both stay right.';
+  end if;
+  if v_reason is null then
+    raise exception 'Say why you are changing this expense.';
+  end if;
+
+  update public.finance_expenses
+     set category_id = v_category, vendor_name = v_vendor, description = v_description, amount = v_amount,
+         currency = v_currency, method = v_method, paid_from = v_paid_from, cheque_number = v_cheque,
+         reference = v_reference, remarks = v_remarks, spent_at = v_spent,
+         -- No term chosen: work it out again from the (possibly new) date.
+         academic_term_id = coalesce(v_term, public.expense_term_for(v_spent)),
+         attachment_path = coalesce(v_file, old_row.attachment_path),
+         updated_by = auth.uid()
+   where id = p_id
+  returning * into after_row;
+
+  foreach k in array array['category_id', 'vendor_name', 'description', 'amount', 'currency', 'method', 'paid_from',
+                           'cheque_number', 'reference', 'remarks', 'spent_at', 'academic_term_id', 'attachment_path'] loop
+    if (to_jsonb(old_row) -> k) is distinct from (to_jsonb(after_row) -> k) then
+      v_changes := v_changes || jsonb_build_object(k, jsonb_build_array(to_jsonb(old_row) -> k, to_jsonb(after_row) -> k));
+    end if;
+  end loop;
+  if v_changes = '{}'::jsonb then
+    raise exception 'Nothing was changed.';
+  end if;
+
+  insert into public.finance_expense_events (expense_id, action, changes, reason, done_by, done_by_name)
+  values (p_id, 'edited', v_changes, v_reason, auth.uid(), public.student_log_actor_name());
+  return p_id;
+end;
+$$;
+
+revoke all on function public.finance_save_expense(uuid, jsonb, text) from public, anon;
+grant execute on function public.finance_save_expense(uuid, jsonb, text) to authenticated;
+
+-- Voiding is logged in the history as well.
+create or replace function public.finance_void_expense(p_id uuid, p_reason text, p_note text default null)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  e public.finance_expenses;
+begin
+  if not coalesce(public.is_admin(), false) then raise exception 'Only admins can correct expense records.'; end if;
+  select * into e from public.finance_expenses where id = p_id for update;
+  if not found or e.voided_at is not null then raise exception 'Expense not found, or already voided.'; end if;
+  if e.spending_request_id is not null then
+    raise exception 'This expense came from spending request records. Ask the developers to correct it so the request stays right.';
+  end if;
+  update public.finance_expenses set voided_at = now(), voided_by = auth.uid(), void_reason = p_reason,
+         void_note = nullif(btrim(coalesce(p_note, '')), '') where id = p_id;
+  insert into public.finance_expense_events (expense_id, action, changes, reason, done_by, done_by_name)
+  values (p_id, 'voided', '{}'::jsonb, concat_ws(': ', p_reason, nullif(btrim(coalesce(p_note, '')), '')),
+          auth.uid(), public.student_log_actor_name());
+end;
+$$;
+
+revoke all on function public.finance_void_expense(uuid, text, text) from public, anon;
+grant execute on function public.finance_void_expense(uuid, text, text) to authenticated;
+
+-- People no longer insert expenses directly: finance_save_expense() checks and logs. (Spending requests post
+-- through their own functions, which run as the owner.)
+drop policy if exists finance_expenses_admin_insert on public.finance_expenses;
+revoke insert, update, delete, truncate on public.finance_expenses from anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 4. Supporting documents: private, admins only
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('expense-files', 'expense-files', false, 5242880, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists expense_files_admin_insert on storage.objects;
+create policy expense_files_admin_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'expense-files' and (storage.foldername(name))[1] = 'expenses' and coalesce(public.is_admin(), false));
+drop policy if exists expense_files_admin_read on storage.objects;
+create policy expense_files_admin_read on storage.objects for select to authenticated
+  using (bucket_id = 'expense-files' and coalesce(public.is_admin(), false));
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 5. Cash book entries: what the other records can't tell (opening balance, bank <-> cash, other cash in, counts)
+
+create table if not exists public.finance_cash_entries (
+  id uuid primary key default gen_random_uuid(),
+  entry_date date not null,
+  kind text not null check (kind in ('opening', 'withdrawal', 'received', 'deposit', 'count')),
+  amount numeric(14,2) not null check (amount >= 0 and amount <= 10000000000),
+  note text,
+  created_by uuid references auth.users(id) on delete set null,
+  created_by_name text,
+  created_at timestamptz not null default now(),
+  voided_at timestamptz,
+  voided_by uuid references auth.users(id) on delete set null,
+  void_reason text,
+  constraint finance_cash_entries_amount_kind check (amount > 0 or kind in ('opening', 'count')),
+  constraint finance_cash_entries_void_check check ((voided_at is null) = (void_reason is null))
+);
+create index if not exists finance_cash_entries_date_idx on public.finance_cash_entries (entry_date, created_at);
+
+alter table public.finance_cash_entries enable row level security;
+drop policy if exists finance_cash_entries_admin_read on public.finance_cash_entries;
+create policy finance_cash_entries_admin_read on public.finance_cash_entries
+  for select to authenticated using (( select coalesce(public.is_admin(), false) ));
+revoke insert, update, delete, truncate on public.finance_cash_entries from anon, authenticated;
+
+create or replace function public.finance_cash_entry_save(p_kind text, p_date date, p_amount numeric, p_note text default null)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  new_id uuid;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can write in the cash book.';
+  end if;
+  if p_kind is null or p_kind not in ('opening', 'withdrawal', 'received', 'deposit', 'count') then
+    raise exception 'Choose what kind of entry this is.';
+  end if;
+  if p_date is null or p_date > (now() at time zone 'Africa/Lagos')::date then
+    raise exception 'Enter a date that isn''t in the future.';
+  end if;
+  if p_amount is null or p_amount < 0 or (p_amount = 0 and p_kind not in ('opening', 'count')) or p_amount > 10000000000 then
+    raise exception 'Enter an amount greater than zero.';
+  end if;
+  if p_kind = 'received' and v_note is null then
+    raise exception 'Say where the cash came from.';
+  end if;
+  if length(coalesce(v_note, '')) > 500 then
+    raise exception 'The note is too long.';
+  end if;
+  insert into public.finance_cash_entries (entry_date, kind, amount, note, created_by, created_by_name)
+  values (p_date, p_kind, round(p_amount, 2), v_note, auth.uid(), public.student_log_actor_name())
+  returning id into new_id;
+  return new_id;
+end;
+$$;
+
+create or replace function public.finance_cash_entry_void(p_id uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can correct the cash book.';
+  end if;
+  if v_reason is null then
+    raise exception 'Say why this entry is wrong.';
+  end if;
+  update public.finance_cash_entries
+     set voided_at = now(), voided_by = auth.uid(), void_reason = left(v_reason, 300)
+   where id = p_id and voided_at is null;
+  if not found then
+    raise exception 'This entry no longer exists, or was already removed.';
+  end if;
+end;
+$$;
+
+revoke all on function public.finance_cash_entry_save(text, date, numeric, text) from public, anon;
+revoke all on function public.finance_cash_entry_void(uuid, text) from public, anon;
+grant execute on function public.finance_cash_entry_save(text, date, numeric, text) to authenticated;
+grant execute on function public.finance_cash_entry_void(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 6. A starting list of categories (budget sectors); names that already exist are left alone
+
+insert into public.expense_categories (name, description)
+values
+  ('Diesel and power', 'Diesel, generator servicing, electricity bills'),
+  ('Repairs and maintenance', 'Building, furniture, plumbing, electrical and equipment repairs'),
+  ('Stationery and printing', 'Paper, printing, photocopying, report cards, office supplies'),
+  ('Teaching materials', 'Books, laboratory items, teaching aids, art and sports materials'),
+  ('Food and kitchen', 'Food items, gas, kitchen supplies'),
+  ('Cleaning and sanitation', 'Cleaning materials, waste disposal, fumigation'),
+  ('Transport and fuel', 'School bus fuel and servicing, transport fares, delivery'),
+  ('Water, internet and phone', 'Water supply, internet, phone and data'),
+  ('Taxes and levies', 'Government taxes, levies, permits and association dues'),
+  ('Events and ceremonies', 'Graduation, prize-giving, sports day, celebrations')
+on conflict (name) do nothing;
+
+-- ===== From migrations/20261218d_learner_gate_register.sql =====
+-- Learner gate register: learners signed in and out at the security post (school request, 18 Dec 2026).
+--
+-- How it works (with the improvements agreed on 18 Dec 2026):
+-- * Run by Security accounts (and admins) on the gate device, not by a shared Administrator login. Only admins see
+--   the records; teachers, parents and learners see nothing.
+-- * The guard types the last 3 digits of the admission number (123, GRE123 or the whole number). The screen shows
+--   the learner's name, class and photo to confirm; if two learners share the digits, the guard picks one.
+-- * Only inside the school compound, from a sharp location reading (school_place_checked, 20261218b).
+-- * Times follow the school policy and are settings: sign-in opens 6:15 am; after 7:45 am is late; after 8:00 am
+--   (gate closed) still allowed with a reason. Leaving before the section's closing time (creche 2:00 pm, primary
+--   and secondary 3:00 pm, every section 1:00 pm on Friday) is "left early" and needs a reason. Nothing is refused
+--   for being outside a window except signing in before the register opens: a late arrival or a sick child must
+--   always be recordable.
+-- * Who collected the learner is recorded (policy: only parents, guardians and people they name in writing).
+--   Creche and primary learners always need someone; secondary learners may leave on their own.
+-- * One sign-in and one sign-out per learner per day. A guard can undo their own tap within 10 minutes; admins
+--   correct any day with a reason. Every step is logged.
+--
+-- Run AFTER 20261218c_expenses_bank_cash.sql. Safe to run twice. The SQL editor may warn about "destructive
+-- operations" because policies and functions are dropped and created again; that is expected.
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 1. Settings (one row)
+
+create table if not exists public.learner_gate_settings (
+  id boolean primary key default true check (id),
+  opens_at time not null default '06:15',
+  arrive_by time not null default '07:45',
+  gate_closes time not null default '08:00',
+  close_creche time not null default '14:00',
+  close_primary time not null default '15:00',
+  close_secondary time not null default '15:00',
+  close_friday time not null default '13:00',
+  latest_pickup time not null default '17:00',
+  updated_at timestamptz not null default now(),
+  updated_by uuid references auth.users(id) on delete set null
+);
+insert into public.learner_gate_settings (id) values (true) on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 2. One row per learner per school day
+
+create table if not exists public.learner_gate_log (
+  id uuid primary key default gen_random_uuid(),
+  student_id uuid not null references public.students(id) on delete cascade,
+  gate_date date not null,
+  -- Snapshots, so the record reads the same after a learner changes class or leaves.
+  student_name text not null,
+  admission_number text,
+  class_id uuid references public.classes(id) on delete set null,
+  class_name text,
+  level text,
+  in_at timestamptz,
+  in_status text check (in_status is null or in_status in ('on_time', 'late', 'after_gate')),
+  in_note text,
+  in_by uuid references auth.users(id) on delete set null,
+  in_by_name text,
+  in_distance_m integer,
+  out_at timestamptz,
+  out_status text check (out_status is null or out_status in ('normal', 'early', 'late_pickup')),
+  out_reason text,
+  collected_kind text check (collected_kind is null or collected_kind in ('guardian', 'named', 'alone', 'staff')),
+  collected_by text,
+  out_by uuid references auth.users(id) on delete set null,
+  out_by_name text,
+  out_distance_m integer,
+  corrected boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (student_id, gate_date),
+  constraint learner_gate_log_out_after_in check (out_at is null or in_at is null or out_at >= in_at),
+  constraint learner_gate_log_collected check (out_at is null or collected_kind is not null)
+);
+create index if not exists learner_gate_log_date_idx on public.learner_gate_log (gate_date, class_name);
+
+create table if not exists public.learner_gate_events (
+  id uuid primary key default gen_random_uuid(),
+  log_id uuid references public.learner_gate_log(id) on delete set null,
+  student_id uuid references public.students(id) on delete set null,
+  student_name text,
+  gate_date date,
+  action text not null check (action in ('signed_in', 'signed_out', 'undone_in', 'undone_out', 'corrected', 'settings')),
+  detail jsonb not null default '{}'::jsonb,
+  done_by uuid references auth.users(id) on delete set null,
+  done_by_name text,
+  created_at timestamptz not null default now()
+);
+create index if not exists learner_gate_events_created_idx on public.learner_gate_events (created_at desc);
+create index if not exists learner_gate_events_student_idx on public.learner_gate_events (student_id, created_at desc);
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 3. Who may do what
+
+-- Runs the gate: admins and Security accounts.
+create or replace function public.is_gate_operator()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(public.is_admin(), false) or coalesce((select role::text = 'security' from public.profiles where id = auth.uid()), false);
+$$;
+revoke all on function public.is_gate_operator() from public, anon;
+grant execute on function public.is_gate_operator() to authenticated;
+
+alter table public.learner_gate_settings enable row level security;
+alter table public.learner_gate_log enable row level security;
+alter table public.learner_gate_events enable row level security;
+
+drop policy if exists learner_gate_settings_read on public.learner_gate_settings;
+create policy learner_gate_settings_read on public.learner_gate_settings
+  for select to authenticated using (( select public.is_gate_operator() ));
+
+-- The records: admins only (school requirement). Guards see only what the gate functions return.
+drop policy if exists learner_gate_log_admin_read on public.learner_gate_log;
+create policy learner_gate_log_admin_read on public.learner_gate_log
+  for select to authenticated using (( select coalesce(public.is_admin(), false) ));
+drop policy if exists learner_gate_events_admin_read on public.learner_gate_events;
+create policy learner_gate_events_admin_read on public.learner_gate_events
+  for select to authenticated using (( select coalesce(public.is_admin(), false) ));
+
+revoke insert, update, delete, truncate on public.learner_gate_settings from anon, authenticated;
+revoke insert, update, delete, truncate on public.learner_gate_log from anon, authenticated;
+revoke insert, update, delete, truncate on public.learner_gate_events from anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 4. Helpers
+
+create or replace function public.gate_actor_name()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(nullif(btrim(full_name), ''), email, 'Staff') from public.profiles where id = auth.uid();
+$$;
+revoke all on function public.gate_actor_name() from public, anon, authenticated;
+
+-- The closing time that applies to a learner's level on a Lagos date.
+create or replace function public.learner_gate_close_time(p_level text, p_date date)
+returns time
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when extract(isodow from p_date) = 5 then s.close_friday
+    when p_level = 'creche' then s.close_creche
+    when p_level = 'primary' then s.close_primary
+    else s.close_secondary
+  end
+  from public.learner_gate_settings s where s.id;
+$$;
+revoke all on function public.learner_gate_close_time(text, date) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 5. Finding a learner from what the guard typed
+
+create or replace function public.learner_gate_find(p_code text)
+returns table (
+  student_id uuid, name text, class_name text, level text, admission_number text, photo_url text,
+  signed_in_at timestamptz, signed_out_at timestamptz, guardians jsonb
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_digits text := regexp_replace(coalesce(p_code, ''), '\D', '', 'g');
+  today date := (now() at time zone 'Africa/Lagos')::date;
+begin
+  if not coalesce(public.is_gate_operator(), false) then
+    raise exception 'Only security staff and admins can use the gate register.';
+  end if;
+  if v_digits = '' then
+    raise exception 'Type the last 3 digits of the admission number.';
+  end if;
+  return query
+    select s.id,
+           trim(concat_ws(' ', s.first_name, s.middle_name, s.last_name)),
+           c.name,
+           coalesce(c.level::text, s.level::text),
+           s.admission_number,
+           coalesce(s.passport_photo_url, s.profile_photo_url),
+           g.in_at,
+           g.out_at,
+           coalesce((
+             select jsonb_agg(jsonb_build_object('name', gu.full_name, 'relationship', sg.relationship)
+                              order by sg.is_primary desc, gu.full_name)
+               from public.student_guardians sg
+               join public.guardians gu on gu.id = sg.guardian_id
+              where sg.student_id = s.id
+           ), '[]'::jsonb)
+      from public.students s
+      left join public.classes c on c.id = s.class_id
+      left join public.learner_gate_log g on g.student_id = s.id and g.gate_date = today
+     where s.status::text in ('enrolled', 'active')
+       and s.admission_number is not null
+       and (
+         case
+           when length(v_digits) <= 3 then right(regexp_replace(s.admission_number, '\D', '', 'g'), 3) = lpad(v_digits, 3, '0')
+           else regexp_replace(s.admission_number, '\D', '', 'g') = v_digits
+                or right(regexp_replace(s.admission_number, '\D', '', 'g'), length(v_digits)) = v_digits
+         end
+       )
+     order by s.last_name, s.first_name
+     limit 6;
+end;
+$$;
+revoke all on function public.learner_gate_find(text) from public, anon;
+grant execute on function public.learner_gate_find(text) to authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 6. Signing in and out
+
+create or replace function public.learner_gate_sign(
+  p_student uuid, p_action text,
+  p_lat double precision default null, p_lng double precision default null, p_accuracy double precision default null,
+  p_reason text default null, p_collected_kind text default null, p_collected_by text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me uuid := auth.uid();
+  now_at timestamptz := now();
+  today date := (now() at time zone 'Africa/Lagos')::date;
+  now_t time := (now() at time zone 'Africa/Lagos')::time;
+  st public.learner_gate_settings;
+  s record;
+  loc record;
+  g public.learner_gate_log;
+  v_level text;
+  v_status text;
+  v_close time;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_by text := nullif(btrim(coalesce(p_collected_by, '')), '');
+  v_kind text := nullif(btrim(coalesce(p_collected_kind, '')), '');
+begin
+  if me is null or not coalesce(public.is_gate_operator(), false) then
+    raise exception 'Only security staff and admins can use the gate register.';
+  end if;
+  if p_action not in ('in', 'out') then
+    raise exception 'Choose sign in or sign out.';
+  end if;
+  if length(coalesce(v_reason, '')) > 300 or length(coalesce(v_by, '')) > 120 then
+    raise exception 'The reason or name is too long.';
+  end if;
+  select * into loc from public.school_place_checked(p_lat, p_lng, p_accuracy);
+  select * into st from public.learner_gate_settings where id;
+
+  select s0.id, trim(concat_ws(' ', s0.first_name, s0.last_name)) as name, s0.admission_number, s0.status::text as status,
+         s0.class_id, c.name as class_name, coalesce(c.level::text, s0.level::text) as level
+    into s
+    from public.students s0 left join public.classes c on c.id = s0.class_id
+   where s0.id = p_student;
+  if not found or s.status not in ('enrolled', 'active') then
+    raise exception 'This learner isn''t on the school roll. Check the number, or ask an admin.';
+  end if;
+  v_level := s.level;
+
+  select * into g from public.learner_gate_log where student_id = p_student and gate_date = today for update;
+
+  if p_action = 'in' then
+    if g.in_at is not null then
+      raise exception '% already signed in today at %.', s.name, to_char(g.in_at at time zone 'Africa/Lagos', 'FMHH12:MI am');
+    end if;
+    if now_t < st.opens_at then
+      raise exception 'The gate register opens at %.', to_char(st.opens_at, 'FMHH12:MI am');
+    end if;
+    v_status := case when now_t <= st.arrive_by + interval '59 seconds' then 'on_time'
+                     when now_t < st.gate_closes then 'late'
+                     else 'after_gate' end;
+    if v_status = 'after_gate' and v_reason is null then
+      raise exception 'The gate closed at %. Write why % is late (for example: hospital appointment).', to_char(st.gate_closes, 'FMHH12:MI am'), s.name;
+    end if;
+    if g.id is null then
+      insert into public.learner_gate_log (student_id, gate_date, student_name, admission_number, class_id, class_name, level,
+                                           in_at, in_status, in_note, in_by, in_by_name, in_distance_m)
+      values (p_student, today, s.name, s.admission_number, s.class_id, s.class_name, v_level,
+              now_at, v_status, v_reason, me, public.gate_actor_name(), loc.distance_m)
+      returning * into g;
+    else
+      update public.learner_gate_log
+         set in_at = now_at, in_status = v_status, in_note = v_reason, in_by = me, in_by_name = public.gate_actor_name(),
+             in_distance_m = loc.distance_m, updated_at = now()
+       where id = g.id
+      returning * into g;
+    end if;
+    insert into public.learner_gate_events (log_id, student_id, student_name, gate_date, action, detail, done_by, done_by_name)
+    values (g.id, p_student, s.name, today, 'signed_in', jsonb_build_object('status', v_status, 'note', v_reason), me, public.gate_actor_name());
+    return jsonb_build_object('action', 'in', 'name', s.name, 'status', v_status, 'at', now_at, 'log_id', g.id);
+  end if;
+
+  -- Signing out
+  if g.out_at is not null then
+    raise exception '% already signed out today at %.', s.name, to_char(g.out_at at time zone 'Africa/Lagos', 'FMHH12:MI am');
+  end if;
+  if v_kind is null or v_kind not in ('guardian', 'named', 'alone', 'staff') then
+    raise exception 'Choose who is collecting %.', s.name;
+  end if;
+  if v_kind = 'alone' and v_level in ('creche', 'primary') then
+    raise exception 'Creche and primary learners must be collected by a parent, guardian or someone the parent named.';
+  end if;
+  if v_kind in ('guardian', 'named', 'staff') and v_by is null then
+    raise exception 'Write the name of the person collecting %.', s.name;
+  end if;
+  if v_kind = 'alone' then
+    v_by := null;
+  end if;
+  if g.in_at is null and v_reason is null then
+    raise exception '% wasn''t signed in this morning. Write why (for example: came in by car before the register opened).', s.name;
+  end if;
+  v_close := public.learner_gate_close_time(v_level, today);
+  v_status := case when extract(isodow from today) in (6, 7) then 'normal'
+                   when now_t < v_close then 'early'
+                   when now_t > st.latest_pickup then 'late_pickup'
+                   else 'normal' end;
+  if v_status = 'early' and v_reason is null then
+    raise exception '% is leaving before closing time (%). Write why (for example: sick, collected by mother).', s.name, to_char(v_close, 'FMHH12:MI am');
+  end if;
+  if g.id is null then
+    insert into public.learner_gate_log (student_id, gate_date, student_name, admission_number, class_id, class_name, level,
+                                         out_at, out_status, out_reason, collected_kind, collected_by, out_by, out_by_name, out_distance_m)
+    values (p_student, today, s.name, s.admission_number, s.class_id, s.class_name, v_level,
+            now_at, v_status, v_reason, v_kind, v_by, me, public.gate_actor_name(), loc.distance_m)
+    returning * into g;
+  else
+    update public.learner_gate_log
+       set out_at = now_at, out_status = v_status, out_reason = v_reason, collected_kind = v_kind, collected_by = v_by,
+           out_by = me, out_by_name = public.gate_actor_name(), out_distance_m = loc.distance_m, updated_at = now()
+     where id = g.id
+    returning * into g;
+  end if;
+  insert into public.learner_gate_events (log_id, student_id, student_name, gate_date, action, detail, done_by, done_by_name)
+  values (g.id, p_student, s.name, today, 'signed_out',
+          jsonb_build_object('status', v_status, 'reason', v_reason, 'collected_kind', v_kind, 'collected_by', v_by), me, public.gate_actor_name());
+  return jsonb_build_object('action', 'out', 'name', s.name, 'status', v_status, 'at', now_at, 'log_id', g.id);
+end;
+$$;
+revoke all on function public.learner_gate_sign(uuid, text, double precision, double precision, double precision, text, text, text) from public, anon;
+grant execute on function public.learner_gate_sign(uuid, text, double precision, double precision, double precision, text, text, text) to authenticated;
+
+-- A guard's own taps today (to check, and to undo a mistake within 10 minutes).
+create or replace function public.learner_gate_my_recent()
+returns table (log_id uuid, name text, class_name text, action text, at timestamptz, status text, can_undo boolean)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  today date := (now() at time zone 'Africa/Lagos')::date;
+begin
+  if not coalesce(public.is_gate_operator(), false) then
+    raise exception 'Only security staff and admins can use the gate register.';
+  end if;
+  return query
+    select * from (
+      select g.id, g.student_name, g.class_name, 'in'::text, g.in_at, g.in_status, (g.in_at > now() - interval '10 minutes' and g.out_at is null)
+        from public.learner_gate_log g where g.gate_date = today and g.in_by = auth.uid() and g.in_at is not null
+      union all
+      select g.id, g.student_name, g.class_name, 'out'::text, g.out_at, g.out_status, (g.out_at > now() - interval '10 minutes')
+        from public.learner_gate_log g where g.gate_date = today and g.out_by = auth.uid() and g.out_at is not null
+    ) x
+    order by 5 desc
+    limit 8;
+end;
+$$;
+revoke all on function public.learner_gate_my_recent() from public, anon;
+grant execute on function public.learner_gate_my_recent() to authenticated;
+
+create or replace function public.learner_gate_undo(p_log uuid, p_action text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  g public.learner_gate_log;
+begin
+  if not coalesce(public.is_gate_operator(), false) then
+    raise exception 'Only security staff and admins can use the gate register.';
+  end if;
+  select * into g from public.learner_gate_log where id = p_log for update;
+  if not found then
+    raise exception 'That entry no longer exists.';
+  end if;
+  if p_action = 'out' then
+    if g.out_at is null or g.out_by is distinct from auth.uid() or g.out_at < now() - interval '10 minutes' then
+      raise exception 'Only your own sign-out from the last 10 minutes can be undone. Ask an admin to correct it.';
+    end if;
+    update public.learner_gate_log
+       set out_at = null, out_status = null, out_reason = null, collected_kind = null, collected_by = null,
+           out_by = null, out_by_name = null, out_distance_m = null, updated_at = now()
+     where id = g.id;
+  elsif p_action = 'in' then
+    if g.in_at is null or g.in_by is distinct from auth.uid() or g.in_at < now() - interval '10 minutes' or g.out_at is not null then
+      raise exception 'Only your own sign-in from the last 10 minutes can be undone. Ask an admin to correct it.';
+    end if;
+    update public.learner_gate_log
+       set in_at = null, in_status = null, in_note = null, in_by = null, in_by_name = null, in_distance_m = null, updated_at = now()
+     where id = g.id;
+  else
+    raise exception 'Choose the sign-in or the sign-out.';
+  end if;
+  insert into public.learner_gate_events (log_id, student_id, student_name, gate_date, action, detail, done_by, done_by_name)
+  values (g.id, g.student_id, g.student_name, g.gate_date, case when p_action = 'in' then 'undone_in' else 'undone_out' end,
+          jsonb_build_object('was', case when p_action = 'in' then g.in_at else g.out_at end), auth.uid(), public.gate_actor_name());
+  -- An empty day is removed so the learner simply shows as "not signed in".
+  delete from public.learner_gate_log where id = g.id and in_at is null and out_at is null;
+end;
+$$;
+revoke all on function public.learner_gate_undo(uuid, text) from public, anon;
+grant execute on function public.learner_gate_undo(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 7. Admin corrections and settings
+
+create or replace function public.learner_gate_correct(
+  p_student uuid, p_date date, p_in time, p_out time, p_reason text,
+  p_collected_kind text default null, p_collected_by text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  s record;
+  g public.learner_gate_log;
+  st public.learner_gate_settings;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_in timestamptz := case when p_in is null then null else (p_date + p_in) at time zone 'Africa/Lagos' end;
+  v_out timestamptz := case when p_out is null then null else (p_date + p_out) at time zone 'Africa/Lagos' end;
+  v_level text;
+  v_close time;
+  v_kind text := nullif(btrim(coalesce(p_collected_kind, '')), '');
+  v_by text := nullif(btrim(coalesce(p_collected_by, '')), '');
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can correct the gate register.';
+  end if;
+  if v_reason is null then
+    raise exception 'Say why you are correcting this day.';
+  end if;
+  if p_date is null or p_date > (now() at time zone 'Africa/Lagos')::date then
+    raise exception 'Choose a date that isn''t in the future.';
+  end if;
+  if v_in is not null and v_out is not null and v_out < v_in then
+    raise exception 'The sign-out time is before the sign-in time.';
+  end if;
+  if v_out is not null and (v_kind is null or v_kind not in ('guardian', 'named', 'alone', 'staff')) then
+    raise exception 'Choose who collected the learner.';
+  end if;
+  select * into st from public.learner_gate_settings where id;
+  select s0.id, trim(concat_ws(' ', s0.first_name, s0.last_name)) as name, s0.admission_number, s0.class_id, c.name as class_name,
+         coalesce(c.level::text, s0.level::text) as level
+    into s
+    from public.students s0 left join public.classes c on c.id = s0.class_id where s0.id = p_student;
+  if not found then
+    raise exception 'This learner record no longer exists.';
+  end if;
+  v_level := s.level;
+  v_close := public.learner_gate_close_time(v_level, p_date);
+
+  select * into g from public.learner_gate_log where student_id = p_student and gate_date = p_date for update;
+  if g.id is null then
+    if v_in is null and v_out is null then
+      raise exception 'Enter a sign-in or sign-out time.';
+    end if;
+    insert into public.learner_gate_log (student_id, gate_date, student_name, admission_number, class_id, class_name, level)
+    values (p_student, p_date, s.name, s.admission_number, s.class_id, s.class_name, v_level)
+    returning * into g;
+  end if;
+
+  update public.learner_gate_log
+     set in_at = v_in,
+         in_status = case when v_in is null then null
+                          when p_in <= st.arrive_by + interval '59 seconds' then 'on_time'
+                          when p_in < st.gate_closes then 'late' else 'after_gate' end,
+         in_note = case when v_in is null then null else coalesce(in_note, v_reason) end,
+         in_by = case when v_in is null then null else coalesce(in_by, auth.uid()) end,
+         in_by_name = case when v_in is null then null else coalesce(in_by_name, public.gate_actor_name()) end,
+         out_at = v_out,
+         out_status = case when v_out is null then null
+                           when extract(isodow from p_date) in (6, 7) then 'normal'
+                           when p_out < v_close then 'early'
+                           when p_out > st.latest_pickup then 'late_pickup' else 'normal' end,
+         out_reason = case when v_out is null then null else coalesce(out_reason, v_reason) end,
+         collected_kind = case when v_out is null then null else v_kind end,
+         collected_by = case when v_out is null or v_kind = 'alone' then null else v_by end,
+         out_by = case when v_out is null then null else coalesce(out_by, auth.uid()) end,
+         out_by_name = case when v_out is null then null else coalesce(out_by_name, public.gate_actor_name()) end,
+         corrected = true,
+         updated_at = now()
+   where id = g.id;
+
+  insert into public.learner_gate_events (log_id, student_id, student_name, gate_date, action, detail, done_by, done_by_name)
+  values (g.id, p_student, s.name, p_date, 'corrected',
+          jsonb_build_object('reason', v_reason, 'in_was', g.in_at, 'out_was', g.out_at, 'in', v_in, 'out', v_out,
+                             'collected_kind', v_kind, 'collected_by', v_by),
+          auth.uid(), public.gate_actor_name());
+
+  delete from public.learner_gate_log where id = g.id and in_at is null and out_at is null;
+end;
+$$;
+revoke all on function public.learner_gate_correct(uuid, date, time, time, text, text, text) from public, anon;
+grant execute on function public.learner_gate_correct(uuid, date, time, time, text, text, text) to authenticated;
+
+create or replace function public.learner_gate_save_settings(
+  p_opens_at time, p_arrive_by time, p_gate_closes time, p_close_creche time, p_close_primary time,
+  p_close_secondary time, p_close_friday time, p_latest_pickup time
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Only admins can change the gate times.';
+  end if;
+  if p_opens_at is null or p_arrive_by is null or p_gate_closes is null or p_close_creche is null or p_close_primary is null
+     or p_close_secondary is null or p_close_friday is null or p_latest_pickup is null then
+    raise exception 'Fill in every time.';
+  end if;
+  if not (p_opens_at < p_arrive_by and p_arrive_by <= p_gate_closes) then
+    raise exception 'The times must run in order: register opens, then late from, then gate closes.';
+  end if;
+  if greatest(p_close_creche, p_close_primary, p_close_secondary, p_close_friday) > p_latest_pickup then
+    raise exception 'The latest pick-up time must be after every closing time.';
+  end if;
+  update public.learner_gate_settings
+     set opens_at = p_opens_at, arrive_by = p_arrive_by, gate_closes = p_gate_closes, close_creche = p_close_creche,
+         close_primary = p_close_primary, close_secondary = p_close_secondary, close_friday = p_close_friday,
+         latest_pickup = p_latest_pickup, updated_at = now(), updated_by = auth.uid()
+   where id;
+  insert into public.learner_gate_events (action, detail, done_by, done_by_name)
+  values ('settings', jsonb_build_object('opens_at', p_opens_at, 'arrive_by', p_arrive_by, 'gate_closes', p_gate_closes,
+          'close_creche', p_close_creche, 'close_primary', p_close_primary, 'close_secondary', p_close_secondary,
+          'close_friday', p_close_friday, 'latest_pickup', p_latest_pickup), auth.uid(), public.gate_actor_name());
+end;
+$$;
+revoke all on function public.learner_gate_save_settings(time, time, time, time, time, time, time, time) from public, anon;
+grant execute on function public.learner_gate_save_settings(time, time, time, time, time, time, time, time) to authenticated;
+
+-- ===== From migrations/20261218e_result_signing_reminders.sql =====
+-- Reminders to sign results (school request 18 Dec 2026: signatures on result sheets and certificates without
+-- manual work). Signing stays a deliberate act (decided 18 Dec 2026): each person signs their classes on Sign results,
+-- all ready classes in one press. This adds a weekday-morning email so nobody forgets:
+--   * classes whose results are final and whose line (Class Teacher or Head) isn't signed yet: at most every 3 days;
+--   * people who sign for a class but have no saved signature: at most once a week.
+-- One email per person, listing their classes. Staff can switch these emails off with the link in each email.
+-- A reminder still waiting to be sent is cancelled or corrected as soon as it goes out of date (section 6).
+--
+-- Run AFTER 20261218d_learner_gate_register.sql (and 20261210_result_signing.sql). Needs pg_cron, which is already on.
+-- Safe to run twice.
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 1. A new kind of email, with its own switch
+
+alter table public.email_preferences add column if not exists results boolean not null default true;
+
+alter table public.email_outbox drop constraint if exists email_outbox_category_check;
+alter table public.email_outbox add constraint email_outbox_category_check
+  check (category in ('notification', 'message', 'announcement', 'test', 'spending', 'exam', 'results'));
+
+create or replace function public.email_address_for(p_user uuid, p_category text)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select u.email
+  from auth.users u
+  left join public.email_preferences p on p.user_id = u.id
+  where u.id = p_user
+    and u.email is not null and u.email like '%@%'
+    and case p_category
+          when 'notification' then coalesce(p.notifications, true)
+          when 'message' then coalesce(p.messages, true)
+          when 'announcement' then coalesce(p.announcements, true)
+          when 'spending' then coalesce(p.spending, true)
+          when 'exam' then coalesce(p.exams, true)
+          when 'results' then coalesce(p.results, true)
+          else true
+        end;
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 2. When each person was last reminded (server only)
+
+create table if not exists public.result_signing_reminders (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  academic_term_id uuid not null references public.academic_terms(id) on delete cascade,
+  last_sent_at timestamptz not null default now(),
+  last_kind text not null check (last_kind in ('ready', 'no_signature')),
+  sent_count integer not null default 1,
+  primary key (user_id, academic_term_id)
+);
+alter table public.result_signing_reminders enable row level security;
+revoke all on public.result_signing_reminders from anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 3. The term reminders are about: the active term, else the latest one that has started.
+
+create or replace function public.result_signing_current_term()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select id from (
+    select t.id, 0 as rank, t.starts_on from public.academic_terms t where t.is_active
+    union all
+    select t.id, 1, t.starts_on from public.academic_terms t
+    where t.starts_on is not null and t.starts_on <= (now() at time zone 'Africa/Lagos')::date
+  ) x
+  order by rank, starts_on desc nulls last
+  limit 1;
+$$;
+revoke all on function public.result_signing_current_term() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 4. What one person should be reminded about right now (null when nothing). Used by the daily run and to check a
+--    waiting email is still true before it goes out.
+
+create or replace function public.result_signing_reminder_for(p_user uuid, p_term uuid)
+returns table (kind text, subject text, heading text, body text, link text)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_term_label text;
+  v_ready text[];
+  v_classes integer;
+  v_has_sig boolean;
+  n integer;
+  v_list text;
+begin
+  if p_user is null or p_term is null then
+    return;
+  end if;
+  select trim(concat_ws(' · ', y.name, t.name)) into v_term_label
+    from public.academic_terms t left join public.academic_years y on y.id = t.academic_year_id where t.id = p_term;
+
+  with lines as (
+    select tca.class_id, 'class_teacher'::text as line
+      from public.teacher_class_assignments tca where tca.teacher_id = p_user and tca.active = true
+    union
+    select rs.class_id, 'head'::text from public.result_signatories rs where rs.user_id = p_user
+  ),
+  live as (
+    select l.class_id, l.line, cl.name as class_name
+      from lines l
+      join public.classes cl on cl.id = l.class_id and cl.active = true
+     where exists (select 1 from public.profiles p where p.id = p_user and p.role::text in ('super_admin', 'admin', 'teacher'))
+  )
+  select array_agg(distinct lv.class_name order by lv.class_name) filter (
+           where public.results_are_final(lv.class_id, p_term)
+             and not exists (
+               select 1 from public.result_signoffs so
+               where so.class_id = lv.class_id and so.academic_term_id = p_term and so.line = lv.line and so.ended_at is null)),
+         count(distinct lv.class_id)
+    into v_ready, v_classes
+    from live lv;
+
+  if coalesce(v_classes, 0) = 0 then
+    return;
+  end if;
+  v_has_sig := exists (select 1 from public.staff_signatures s where s.user_id = p_user);
+  n := coalesce(array_length(v_ready, 1), 0);
+
+  if n > 0 then
+    v_list := case when n = 1 then v_ready[1] else array_to_string(v_ready[1:n - 1], ', ') || ' and ' || v_ready[n] end;
+    return query select
+      'ready'::text,
+      case when n = 1 then 'Results ready for you to sign: ' || v_ready[1] else 'Results ready for you to sign: ' || n || ' classes' end,
+      case when n = 1 then '1 class is ready for you to sign' else n || ' classes are ready for you to sign' end,
+      v_list || case when n = 1 then ' has' else ' have' end || ' final results for ' || coalesce(v_term_label, 'this term') || '. '
+        || 'Check the report cards, then sign them all at once on Sign results. Your signature is printed on every report card and certificate in the classes you sign.'
+        || case when v_has_sig then '' else E'\n\nFirst save your signature on My profile: draw it with your finger or upload a photo. You only do this once.' end,
+      case when v_has_sig then '/admin/academics/signing' else '/admin/profile#signature' end;
+  elsif not v_has_sig then
+    return query select
+      'no_signature'::text,
+      'Save your signature for report cards'::text,
+      'Your signature isn''t saved yet'::text,
+      'You sign results for ' || v_classes || case when v_classes = 1 then ' class' else ' classes' end
+        || '. Save your signature once on My profile (draw it with your finger or upload a photo), so it can be printed on report cards and certificates when you sign them. It takes a minute.',
+      '/admin/profile#signature'::text;
+  end if;
+end;
+$$;
+revoke all on function public.result_signing_reminder_for(uuid, uuid) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 5. The daily run (pg_cron, weekdays 7:15 am Lagos). Returns how many emails it queued.
+
+create or replace function public.result_signing_reminders_run()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_term uuid := public.result_signing_current_term();
+  u record;
+  m record;
+  v_sent integer := 0;
+begin
+  if v_term is null then
+    return 0;
+  end if;
+  for u in
+    select x.user_id, rem.last_sent_at
+      from (
+        select tca.teacher_id as user_id from public.teacher_class_assignments tca where tca.active = true
+        union
+        select rs.user_id from public.result_signatories rs
+      ) x
+      left join public.result_signing_reminders rem on rem.user_id = x.user_id and rem.academic_term_id = v_term
+  loop
+    select * into m from public.result_signing_reminder_for(u.user_id, v_term);
+    if m.kind is null then
+      continue;
+    end if;
+    -- At most every 3 days for classes ready to sign, weekly for "save your signature". An hour's slack so a run that
+    -- starts a few minutes earlier than last time still counts the full gap.
+    if u.last_sent_at is not null and u.last_sent_at > now() - (case when m.kind = 'ready' then interval '3 days' else interval '7 days' end) + interval '1 hour' then
+      continue;
+    end if;
+    -- Anything older still waiting to go out is replaced by this one.
+    update public.email_outbox set status = 'skipped', last_error = 'Replaced by a newer reminder'
+     where user_id = u.user_id and category = 'results' and status = 'queued';
+    perform public.email_enqueue(u.user_id, 'results', m.subject, m.heading, m.body, m.link, v_term, 2);
+    insert into public.result_signing_reminders (user_id, academic_term_id, last_sent_at, last_kind, sent_count)
+    values (u.user_id, v_term, now(), m.kind, 1)
+    on conflict (user_id, academic_term_id)
+    do update set last_sent_at = excluded.last_sent_at, last_kind = excluded.last_kind,
+                  sent_count = public.result_signing_reminders.sent_count + 1;
+    v_sent := v_sent + 1;
+  end loop;
+  return v_sent;
+end;
+$$;
+revoke all on function public.result_signing_reminders_run() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 6. Stop reminders that have gone out of date (decided 18 Dec 2026). A reminder still waiting in the email queue is
+--    checked again whenever something it depends on changes: a class is signed, a signature is saved, a class teacher
+--    or head changes, a class is closed, or results stop being final. If nothing is left to do it is cancelled; if
+--    the list changed (one of three classes signed), it is replaced by an up-to-date one. Already sent emails can't be
+--    recalled. Only people with a reminder waiting are looked at, so this costs nothing most of the time.
+
+create or replace function public.result_signing_reminders_refresh(p_users uuid[])
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  o record;
+  m record;
+begin
+  for o in
+    select e.id, e.user_id, e.ref_id, e.subject, e.body, e.link
+      from public.email_outbox e
+     where e.category = 'results' and e.status = 'queued' and e.user_id = any (coalesce(p_users, '{}'::uuid[]))
+     for update skip locked
+  loop
+    select * into m from public.result_signing_reminder_for(o.user_id, o.ref_id);
+    if m.kind is null then
+      update public.email_outbox set status = 'skipped', last_error = 'No longer needed' where id = o.id;
+    elsif m.subject is distinct from o.subject or m.body is distinct from o.body or m.link is distinct from o.link then
+      update public.email_outbox set status = 'skipped', last_error = 'Replaced by a newer reminder' where id = o.id;
+      perform public.email_enqueue(o.user_id, 'results', m.subject, m.heading, m.body, m.link, o.ref_id, 2);
+    end if;
+  end loop;
+exception when others then
+  -- A reminder must never stop someone signing or saving their work.
+  raise warning 'result_signing_reminders_refresh failed: %', sqlerrm;
+end;
+$$;
+revoke all on function public.result_signing_reminders_refresh(uuid[]) from public, anon, authenticated;
+
+-- Everyone who signs a class (its class teachers and its head), for the triggers below.
+create or replace function public.result_signers_of(p_class uuid)
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(array_agg(distinct u), '{}'::uuid[]) from (
+    select teacher_id as u from public.teacher_class_assignments where class_id = p_class
+    union
+    select user_id from public.result_signatories where class_id = p_class
+  ) x;
+$$;
+revoke all on function public.result_signers_of(uuid) from public, anon, authenticated;
+
+create or replace function public.result_signing_reminders_on_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_users uuid[] := '{}'::uuid[];
+begin
+  -- Cheap exit: nothing waiting, nothing to check.
+  if not exists (select 1 from public.email_outbox where category = 'results' and status = 'queued') then
+    return null;
+  end if;
+  if tg_table_name = 'staff_signatures' then
+    v_users := array[coalesce(new.user_id, old.user_id)];
+  elsif tg_table_name = 'teacher_class_assignments' then
+    v_users := array_remove(array[case when tg_op <> 'INSERT' then old.teacher_id end, case when tg_op <> 'DELETE' then new.teacher_id end], null);
+  elsif tg_table_name = 'result_signatories' then
+    v_users := array_remove(array[case when tg_op <> 'INSERT' then old.user_id end, case when tg_op <> 'DELETE' then new.user_id end], null);
+  elsif tg_table_name in ('result_signoffs', 'result_sheet_locks', 'result_publications') then
+    v_users := public.result_signers_of(coalesce(case when tg_op <> 'DELETE' then new.class_id end, case when tg_op <> 'INSERT' then old.class_id end));
+  elsif tg_table_name = 'classes' then
+    v_users := public.result_signers_of(new.id);
+  end if;
+  perform public.result_signing_reminders_refresh(v_users);
+  return null;
+exception when others then
+  raise warning 'result_signing_reminders_on_change failed: %', sqlerrm;
+  return null;
+end;
+$$;
+revoke all on function public.result_signing_reminders_on_change() from public, anon, authenticated;
+
+drop trigger if exists result_signing_reminders_on_signoff on public.result_signoffs;
+create trigger result_signing_reminders_on_signoff
+  after insert or update on public.result_signoffs
+  for each row execute function public.result_signing_reminders_on_change();
+
+drop trigger if exists result_signing_reminders_on_signature on public.staff_signatures;
+create trigger result_signing_reminders_on_signature
+  after insert or update or delete on public.staff_signatures
+  for each row execute function public.result_signing_reminders_on_change();
+
+drop trigger if exists result_signing_reminders_on_class_teacher on public.teacher_class_assignments;
+create trigger result_signing_reminders_on_class_teacher
+  after insert or update or delete on public.teacher_class_assignments
+  for each row execute function public.result_signing_reminders_on_change();
+
+drop trigger if exists result_signing_reminders_on_head on public.result_signatories;
+create trigger result_signing_reminders_on_head
+  after insert or update or delete on public.result_signatories
+  for each row execute function public.result_signing_reminders_on_change();
+
+drop trigger if exists result_signing_reminders_on_lock on public.result_sheet_locks;
+create trigger result_signing_reminders_on_lock
+  after insert or delete on public.result_sheet_locks
+  for each row execute function public.result_signing_reminders_on_change();
+
+drop trigger if exists result_signing_reminders_on_publication on public.result_publications;
+create trigger result_signing_reminders_on_publication
+  after insert or delete on public.result_publications
+  for each row execute function public.result_signing_reminders_on_change();
+
+drop trigger if exists result_signing_reminders_on_class on public.classes;
+create trigger result_signing_reminders_on_class
+  after update of active on public.classes
+  for each row when (old.active is distinct from new.active)
+  execute function public.result_signing_reminders_on_change();
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 7. Schedule: weekdays at 7:15 am Lagos time (06:15 UTC), after the spending reminders.
+
+create extension if not exists pg_cron;
+select cron.unschedule(jobid) from cron.job where jobname = 'result-signing-reminders';
+select cron.schedule('result-signing-reminders', '15 6 * * 1-5', $$ select public.result_signing_reminders_run(); $$);

@@ -60,7 +60,8 @@ export const LEARN = {
   starVideos: "star-videos",
   policies: "school-policies",
   paymentPlans: "payment-plans",
-  staffAttendance: "staff-attendance"
+  staffAttendance: "staff-attendance",
+  gateRegister: "gate-register"
 } as const;
 
 export type LearnGuide = (typeof LEARN)[keyof typeof LEARN];

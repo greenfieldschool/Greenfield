@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import UrlToast from "@/components/url-toast";
 import SubmitButton from "@/components/submit-button";
@@ -52,7 +53,7 @@ export default async function ResultsSettingsPage() {
   const supabase = getSupabaseServerClient();
   if (!supabase) return null;
 
-  const [settingsRes, classesRes, signersRes, peopleRes, holdersRes, logRes] = await Promise.all([
+  const [settingsRes, classesRes, signersRes, peopleRes, holdersRes, logRes, classTeachersRes] = await Promise.all([
     supabase.from("result_section_settings").select(SETTINGS_COLUMNS),
     supabase.from("classes").select("id, name, level, section").eq("active", true).order("name"),
     supabase.from("result_signatories").select("class_id, user_id"),
@@ -62,7 +63,8 @@ export default async function ResultsSettingsPage() {
       .from("result_signing_log")
       .select("id, at, actor_name, event, section, class_name, detail")
       .order("at", { ascending: false })
-      .limit(20)
+      .limit(20),
+    supabase.from("teacher_class_assignments").select("class_id, teacher_id").eq("active", true)
   ]);
 
   const missing = Boolean(settingsRes.error || classesRes.error);
@@ -73,6 +75,23 @@ export default async function ResultsSettingsPage() {
   const personById = new Map(people.map((p) => [p.id, p] as const));
   const hasSignature = new Set(((holdersRes.data ?? []) as unknown as Array<string | { staff_signature_holders: string }>).map((v) => (typeof v === "string" ? v : v.staff_signature_holders)));
   const log = (logRes.data ?? []) as LogRow[];
+
+  // Checks before results are signed: one clear person on each line, with a saved signature.
+  const teachersOf = new Map<string, string[]>();
+  for (const t of (classTeachersRes.data ?? []) as Array<{ class_id: string; teacher_id: string }>) {
+    teachersOf.set(t.class_id, [...(teachersOf.get(t.class_id) ?? []), t.teacher_id]);
+  }
+  const severalTeachers = classes
+    .filter((c) => (teachersOf.get(c.id)?.length ?? 0) > 1)
+    .map((c) => ({ cls: c, names: (teachersOf.get(c.id) ?? []).map((id) => (personById.get(id) ? label(personById.get(id)!) : "Staff")) }));
+  const noTeacher = classes.filter((c) => !teachersOf.get(c.id)?.length);
+  const noHead = classes.filter((c) => !signerOf.get(c.id));
+  const signerIds = new Set<string>([...Array.from(signerOf.values()), ...classes.flatMap((c) => teachersOf.get(c.id) ?? [])]);
+  const withoutSignature = Array.from(signerIds)
+    .filter((id) => !hasSignature.has(id) && personById.has(id))
+    .map((id) => label(personById.get(id)!))
+    .sort((a, b) => a.localeCompare(b));
+  const checksToShow = !missing && !classTeachersRes.error && (severalTeachers.length || noTeacher.length || noHead.length || withoutSignature.length);
 
   return (
     <div className="space-y-6">
@@ -91,6 +110,42 @@ export default async function ResultsSettingsPage() {
         </Alert>
       ) : (
         <>
+          {checksToShow ? (
+            <Alert tone="warning" title="Before results are signed">
+              <ul className="mt-1 list-disc space-y-1.5 pl-5">
+                {withoutSignature.length ? (
+                  <li>
+                    {withoutSignature.length === 1 ? "1 person who signs has" : `${withoutSignature.length} people who sign have`} no signature saved yet:{" "}
+                    {withoutSignature.join(", ")}. Their lines print blank until they save one on My profile and sign. They get a reminder email each
+                    week.
+                  </li>
+                ) : null}
+                {severalTeachers.length ? (
+                  <li>
+                    {severalTeachers.length === 1 ? "1 class has" : `${severalTeachers.length} classes have`} more than one class teacher, so any of them
+                    can sign the Class Teacher line:{" "}
+                    {severalTeachers.map((x) => `${x.cls.name} (${x.names.join(", ")})`).join("; ")}. If only one is really the class teacher, remove the
+                    others under{" "}
+                    <Link href="/admin/academics/teachers" className="font-semibold underline">
+                      Teacher assignments
+                    </Link>
+                    . Their subjects aren&apos;t affected.
+                  </li>
+                ) : null}
+                {noTeacher.length ? (
+                  <li>
+                    No class teacher: {noTeacher.map((c) => c.name).join(", ")}. The Class Teacher line stays blank.
+                  </li>
+                ) : null}
+                {noHead.length ? (
+                  <li>
+                    No Head Teacher or Principal chosen: {noHead.map((c) => c.name).join(", ")}. Choose one below for each section.
+                  </li>
+                ) : null}
+              </ul>
+            </Alert>
+          ) : null}
+
           <nav aria-label="Sections" className="flex flex-wrap gap-2 text-sm">
             {SECTIONS.map((s) => (
               <a key={s.key} href={`#${s.key}`} className="rounded-full border border-slate-200 bg-white px-3 py-1 font-semibold text-slate-700 hover:border-brand-green-300 hover:text-brand-green-800">

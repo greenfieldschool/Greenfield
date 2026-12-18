@@ -154,7 +154,8 @@ export default async function AdminLearnCentrePage() {
           steps: [
             "Open the learner's page from Learners and scroll to 'Deactivate learner' (admins only). Choose the reason from the list: Duplicate record, Test or dummy record, Left the school, Moved to another school, Graduated, or Other. Only Other asks you to type the reason.",
             "Duplicate record: choose the record to keep (records with the same name are listed first). The duplicate's parents are also linked to the record kept, so no family loses access. The duplicate's results and fees are NOT moved, because results are locked once final; it keeps them and is simply hidden.",
-            "Duplicates, test records and Other are taken out of their class, so they no longer appear on class lists, registers, result sheets or report cards, and parents no longer see them in the portal. Left the school, Moved school and Graduated keep their class and records, so past report cards still include them.",
+            "Every reason takes the learner out of their class, so they no longer appear on class lists, registers, the gate register or this term's new result sheets, and the learner's page says which class they were in. Left the school, Moved school and Graduated keep their records: report cards and result sheets for the terms they were in, including the term they leave in, still include them. Duplicates, test records and Other are hidden everywhere, and parents no longer see them in the portal.",
+            "A learner who has left can't be put back in a class from the class list or their page. Reactivate them first.",
             "Changed your mind? Open the learner (Learners → Status: Deactivated) and press Reactivate: they go back to their class and status.",
             "Only the developers can delete a record permanently. For a duplicate or test record with nothing attached (no results, fees, attendance, exams, welfare …), the learner's page offers 'Ask the developers to delete': type the learner's name and say why. The record stays deactivated (hidden everywhere) until a developer approves or says no; you can withdraw the request meanwhile. If anything is attached it can't be deleted and stays deactivated, which is safe.",
             "Every deactivation, reactivation, delete request and delete is recorded with the reason, the date and who did it: see Learners → Deactivation log. Deleted records stay listed there by name and admission number.",
@@ -493,7 +494,9 @@ export default async function AdminLearnCentrePage() {
             "Comments count too: changing a Class Teacher's comment after signing removes both signatures; changing the Head Teacher's or Principal's comment removes only theirs. Each class shows how many learners still have no comment; signing is allowed without them, but write them first.",
             "After you sign, the links beside the class change to 'Read the report cards' and 'Certificates'. These are the real signed copies, without the preview mark and with a Print button. Check them before the results are published: parents only see report cards and certificates on the portal once the results are published. So the order is: preview, sign, check the signed copy, publish.",
             "Signed by mistake? Use 'Take my signature back' and say why. Admins can take back any signature on the same page, but can't sign for someone else.",
-            "Saved signatures are private: nobody else can open yours. Every signature, assignment and settings change is kept in a log that admins can see (Settings > Results and certificates > Recent changes)."
+            "Saved signatures are private: nobody else can open yours. Every signature, assignment and settings change is kept in a log that admins can see (Settings > Results and certificates > Recent changes).",
+            "Signatures are never added without the person signing: a signature says 'I have checked these results'. To make sure nobody forgets, the dashboard emails a reminder on weekday mornings: when a class's results are final and your line isn't signed (at most every 3 days), and once a week if you sign for a class but haven't saved your signature. A reminder that goes out of date before it is sent (you signed, saved your signature, or the class changed) is cancelled or corrected. You can switch these emails off with the link at the bottom of each one.",
+            "Admins: Settings > Results and certificates lists anything that would leave a line blank or unclear: people who sign but have no saved signature, classes with more than one class teacher (any of them can sign; remove the extra ones under Teacher assignments if they only teach a subject), and classes with no class teacher or no Head Teacher or Principal."
           ]
         },
         {
@@ -667,15 +670,18 @@ export default async function AdminLearnCentrePage() {
         },
         {
           id: LEARN.expenses,
-          name: "Recording Expenses",
+          name: "Recording Expenses (bank and cash) and the cash book",
           page: { href: "/admin/finance/expenses", label: "Expenses" },
           adminOnly: true,
           steps: [
-            "Open Finance > Expenses > New expense. Only the amount is needed.",
-            "Add the category (budget sector), vendor, method, reference and date: they make the spending reports useful.",
-            "Pick the year and term to compare spending term by term. Budget sectors are set up under Fee setup > Budget sectors.",
-            "Spending requests add their receipts here by themselves when they close (with a link back to the request), so don't type those again.",
-            "A mistake is never deleted: open Void on the row, choose why, and it stays on record crossed out. Records that came from a spending request are corrected by the developers so the request stays right."
+            "Open Finance > Expenses. The tabs keep bank and cash apart: All expenses, Bank, Cash and Cash book. Press New bank expense or New cash expense.",
+            "Bank expense: choose how it left the bank (transfer, cheque, POS or card, direct debit or bank charge). For a cheque, type the cheque number. Cash expense: money paid from the school's cash at hand.",
+            "Fill in the category, what it was for, the amount and currency, and the date it was spent. The term and year are worked out from the date (a holiday date counts with the term just ended); choose another term if it belongs elsewhere. Add who was paid, a reference, any remarks, and a photo or PDF of the receipt or slip if you have it. 'Record and add another' keeps you on the form for the next one.",
+            "Categories are the budget sectors (Salary, Bank charges, Diesel and power, Repairs and maintenance and so on). Add or rename them under Fee setup > Budget sectors.",
+            "Filter by date range, year, term and category. The totals at the top add up the filtered expenses by bank and cash, by category and by method, each currency separately. Download (Excel) gives the same list as a spreadsheet; Print gives a clean copy for the accountant or auditors.",
+            "To change an expense, open it, edit and say why: the History on the expense shows every change with the old and new values, who made it and when. A mistake is never deleted: use Void with a reason, and it stays on record crossed out. Spending requests add their receipts here by themselves when they close (with a link back to the request), so don't type those again; they are corrected on the request.",
+            "Cash book: start with an opening balance (count the cash at hand). It then adds cash fee payments, takes away cash expenses and cash spending payouts, and you record cash taken from the bank, cash paid into the bank and any other cash received. Count the cash now and then and record the count: the book shows any difference from what it expected. Entries made by mistake are removed with a reason and stay on record.",
+            "Older expenses recorded before the bank and cash split show 'Not stated' where the method didn't say. Open each one and choose Bank or Cash so the totals are complete."
           ]
         },
         {
@@ -871,16 +877,32 @@ export default async function AdminLearnCentrePage() {
           steps: [
             "Every member of staff signs in when they arrive and signs out when they leave, on the dashboard (the card at the top) or on Sign in / out in the menu. Use your phone or a school computer. The staff policy says: teaching staff, staff on duty, admin staff and clerks arrive by 7:15 am; teaching staff close at 3:30 pm (Friday 1:30), staff on duty at 4:00 pm (Friday 2:00) and admin staff and clerks at 5:00 pm (Friday 3:00). Cleaners arrive by 6:45 am and close at 5:00 pm. Security arrive by 6:30 am and close at 6:00 pm.",
             "When you press Sign in, your phone asks to share its location the first time: choose Allow. It shares it once, for that press. The school keeps only how far you were from the school building, never where you were, and only you and the admins can see your record.",
-            "You can only sign in and out inside the school compound, with location switched on. A sign-in from outside the compound, or without a location, is refused. If your location can't be found, turn on location (and 'Precise location' on your phone), step outside the building if you can and try again. If it still won't work, ask an admin to record your time: they correct the day with a reason.",
+            "You can only sign in and out inside the school compound, with location switched on. A sign-in from outside the compound, or without a location, is refused. The phone waits a few seconds for a sharp reading: it must know where it is to within 50 m, or the sign-in is refused, because a rough reading could place someone outside the gate inside the compound. If your location can't be found or isn't sharp enough, turn on location (and 'Precise location' on your phone), step outside the building if you can and try again. If it still won't work, ask an admin to record your time: they correct the day with a reason.",
             "Signing in after 7:15 shows as late, by how many minutes. Signing out before your closing time shows as left early. If you come back after signing out, press 'Sign out again' when you leave: the last sign-out counts. If a day is wrong (you forgot to sign out, your phone was off), tell an admin; they can correct it, and the change is saved with their name and the reason.",
-            "Admins: open Management > Staff attendance (/admin/staff-attendance). First, under 'School building & times', stand at the school building (the main entrance is best) and press 'Use my location here', or paste the location from Google Maps, then set how far from the building still counts as at school. The distance is measured outward from the building: 150 m usually takes in the gate, car park and grounds. Check it on the map and save.",
-            "Admins: the distance should take in the whole compound, gate included, but not the street outside: sign-ins outside it are refused. Walk to the gate and press Sign in to check.",
+            "Admins: open Management > Staff attendance (/admin/staff-attendance). First, under 'School building & times', stand at the school building (the main entrance is best) and press 'Use my location here', or paste the location from Google Maps, then set how far from the building still counts as at school. The distance is measured outward from the building: most compounds need 40 to 100 m. Check it on the map and save.",
+            "Admins: the distance should take in the whole compound, gate included, but not the street outside: sign-ins outside it are refused. Use 'Check this spot' under each building: stand at the gate, then just outside it on the street, and press it each time. It says how far you are and whether a sign-in there would be accepted, and saves nothing. If the street outside counts as inside, make the distance smaller. If two buildings are close together, the page warns you: one building with the right distance is usually enough.",
             "Admins: on the same page, check the times (they start as the staff policy's; cleaners and security have their own box), choose each person's group (teaching staff, staff on duty, admin staff, cleaners or security) and untick anyone who doesn't sign in. Cleaners and security start in their own group, clerks as admin staff. Super admin accounts don't sign in unless you tick them.",
             "Admins: the Day register shows everyone expected on a day, problems first: not signed in, late, away from school or no location, then on time. Use 'Correct this day' to add or change times or remove a sign-in made by mistake (a reason is required), and 'Record an absence instead' for someone away for a reason.",
             "Admins: under 'Absences & closed days', record sick days, permission, official duty, leave or training (and whether they gave a document), and mark public holidays or mid-term break as closed. Neither counts as an absence. An absence recorded by mistake is withdrawn with a reason, not deleted.",
             "Admins: the Summary shows each person over a week, month or term: days in, attendance, late (and minutes), left early, no sign-out, absent with no reason, away with a reason, and sign-ins away from school. Print it from the Print button. The Log lists every correction, absence and setting change with who made it.",
             "School days are weekdays inside the term dates, except closed days. Today isn't counted as an absence until it is over, and absences only count from the first day anyone signed in. Nothing deducts pay: penalties stay a decision for management under the staff policy.",
             "The figures also appear in the Management pack (Staff attendance), on the dashboard ('Staff today'), and in the pack's history."
+          ]
+        },
+        {
+          id: LEARN.gateRegister,
+          name: "Learner gate register (signing learners in and out at the gate)",
+          page: { href: "/admin/gate", label: "Learner gate" },
+          steps: [
+            "Security: sign in to the website on the gate phone with your own Security account (not an admin's), then open Learner gate in the menu or the green button on your dashboard. The first time, allow the phone to share its location. The screen only works inside the school compound and checks the phone is there before each entry.",
+            "Ask the learner for their admission number and type the last 3 digits (123), GRE123 or the whole number, then press Find. Check the face matches the photo (or ask their name and class if there is no photo). If two learners share the digits, tap the right one.",
+            "Arriving: press Sign in. Up to 7:45 am it is on time; after that it is recorded as late. After the gate closes at 8:00 am, write why the learner is late (for example, hospital appointment) and send them to the front desk. Nobody is turned away for being late.",
+            "Leaving: choose who is collecting the learner: one of the parents or guardians listed, someone else the parent named in writing (type their name and check it against the list at the front desk), or a member of staff. Secondary learners may go home on their own; creche and primary learners must be collected by an adult. Leaving before closing time (creche 2:00 pm, primary and secondary 3:00 pm, every section 1:00 pm on Friday) needs a reason, such as sick.",
+            "A learner can only be signed in once and out once a day. If you tapped the wrong learner, press Undo under 'Your last entries today' within 10 minutes. After that, ask an admin to correct it.",
+            "Only admins see the records. Teachers, parents and learners don't see the gate register, and the gate screen shows one learner at a time, never the day's list.",
+            "Admins: Management > Learner gate register shows each day: who signed in, who didn't, who was late, who left early, who collected them, and who is still in school. 'Gate and class register differ' lists learners signed in at the gate but marked absent in class, or present in class but never signed in at the gate: check these with the class teacher the same day.",
+            "Admins: use Correct beside a learner to fix a day (for example, the gate phone was off). A reason is needed and the change is kept in the log. The Report tab counts days in, late, left early and never signed out over any period, and Download (Excel) gives every entry. Times & log holds the gate times (from the school policy) and every entry, undo and correction.",
+            "The gate phone uses the same school building and distance as staff sign-in (Staff attendance > School building & times), so set that first."
           ]
         },
         {
@@ -925,7 +947,8 @@ export default async function AdminLearnCentrePage() {
       ]
     }
   ];
-  const SUPPORT_GUIDES: LearnGuide[] = [LEARN.staffAttendance, LEARN.profile, LEARN.policies];
+  const SUPPORT_GUIDES: LearnGuide[] =
+    role === "security" ? [LEARN.staffAttendance, LEARN.gateRegister, LEARN.profile, LEARN.policies] : [LEARN.staffAttendance, LEARN.profile, LEARN.policies];
   const categories = support
     ? allCategories
         .map((c) => ({ ...c, guides: c.guides.filter((g) => SUPPORT_GUIDES.includes(g.id)) }))

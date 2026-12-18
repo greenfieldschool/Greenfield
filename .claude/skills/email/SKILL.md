@@ -32,6 +32,11 @@ parents get by email and how they switch it off. Portal-only notifications (the 
 - UI: parents choose on `/portal/notifications#email`; everyone's message emails in Messages → Settings; admins send
   announcements at `/admin/announcements` (admin-only in nav, middleware and RLS); portal `/portal/announcements`.
 
+- Staff work emails each have a category and their own switch: `spending`, `exam`, `results` (reminders to sign
+  results, 20261218e). Adding one means: the `email_outbox_category_check`, `email_address_for`, a column on
+  `email_preferences`, and `EmailCategory`, `WHY`, `BUTTON` (templates.ts) plus `CATEGORY_LABEL`/`COLUMN`
+  (preferences.ts).
+
 ## Rules
 - Never put a message's text in an email (who wrote it only). Never email pupils (bell only).
 - Never send outside the queue or around the daily limit; a free Gmail account allows ~500 recipients a day.

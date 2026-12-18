@@ -103,6 +103,7 @@ type StudentRow = {
   deactivation_note?: string | null;
   deactivated_at?: string | null;
   duplicate_of?: string | null;
+  class_before_deactivation?: string | null;
 };
 
 type StatusLogRow = {
@@ -493,6 +494,12 @@ export default async function AdminStudentDetailPage({
   // `select("*")` doesn't embed `classes`, so fall back to the already-loaded class list for display.
   const currentClassName =
     firstOrNull(student.classes)?.name ?? classOptions.find((c) => c.id === student.class_id)?.name ?? null;
+  // Leavers and deactivated records leave their class; show the class they were in.
+  const lastClassName =
+    !student.class_id && student.class_before_deactivation
+      ? classOptions.find((c) => c.id === student.class_before_deactivation)?.name ?? null
+      : null;
+  const classLabel = currentClassName ?? (lastClassName ? `Was in ${lastClassName}` : null);
   const fullName = `${student.first_name} ${student.last_name}`;
   const app = admissionsApplication;
 
@@ -573,8 +580,18 @@ export default async function AdminStudentDetailPage({
                 <option value="secondary">Secondary</option>
               </select>
             </Field>
-            <Field label="Class" htmlFor="student-class_id">
-              <select id="student-class_id" className="gf-select" name="class_id" defaultValue={student.class_id ?? ""}>
+            <Field
+              label="Class"
+              htmlFor="student-class_id"
+              hint={isOffRoll(student.status) ? "Learners who have left aren't in a class. Reactivate them to put them back in one." : undefined}
+            >
+              <select
+                id="student-class_id"
+                className="gf-select"
+                name="class_id"
+                defaultValue={student.class_id ?? ""}
+                disabled={isOffRoll(student.status)}
+              >
                 <option value="">(none)</option>
                 {classOptions.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -600,7 +617,7 @@ export default async function AdminStudentDetailPage({
                 { label: "Admission number", value: student.admission_number },
                 { label: "Status", value: capitalize(student.status) },
                 { label: "Level", value: capitalize(student.level) },
-                { label: "Class", value: currentClassName }
+                { label: "Class", value: classLabel }
               ]}
             />
           </CardBody>
@@ -902,7 +919,7 @@ export default async function AdminStudentDetailPage({
             </div>
             <div>
               <dt className="text-xs font-medium text-slate-500">Class</dt>
-              <dd className="mt-0.5 text-sm font-semibold text-slate-900">{currentClassName ?? "—"}</dd>
+              <dd className="mt-0.5 text-sm font-semibold text-slate-900">{classLabel ?? "—"}</dd>
             </div>
             <div>
               <dt className="text-xs font-medium text-slate-500">Admission number</dt>

@@ -29,6 +29,12 @@ is personal data), management-pack (figures), ui-ux-design and school-writing.
     `staff_attendance_save_settings`, `staff_attendance_save_site`, `staff_attendance_set_person`,
     `staff_attendance_set_closed_day`. Internal: `staff_distance_m` (haversine), `staff_place_of`,
     `staff_due_times`, `staff_hours_group`, `staff_name_of`, `staff_attendance_log`.
+- `docs/migrations/20261218b_staff_location_tighter.sql`: `school_place_checked(lat, lng, accuracy)` (internal,
+  not callable by users) wraps `staff_place_of` and refuses no location, a reading vaguer than 50 m (or with no
+  accuracy) and anything outside the compound. `staff_sign` and the learner gate (`learner_gate_sign`) both use it.
+- `src/lib/best-position.ts`: `bestPosition()` watches the phone's location for up to 8 s and keeps the sharpest
+  reading (stops early at 20 m); `MAX_ACCURACY_M = 50`; `distanceM()`. Used by the sign button, the gate screen and
+  `settings/check-spot.tsx` ("Check this spot": distance and accepted or not, saves nothing).
 - Logic (one place): `src/lib/staff-attendance.ts`: `judgeDay` (late / left early / no sign-out / location flag),
   `makeSchoolDayCheck` (weekday, inside a term's dates, not closed), `summarise` (per person over a range),
   `attendanceRate`, `onTimeRate`, `loadAttendanceData`, `loadMyToday`, labels.
@@ -82,6 +88,11 @@ is personal data), management-pack (figures), ui-ux-design and school-writing.
   each failure. Since 15 Dec 2026 it no longer offers "without location": an admin records the time instead.
 - With `require_on_site` off and a 50 m wobble allowance, staff signed in from outside the compound and it only
   showed as "away". Fixed in 20261215b (always refused, 20 m allowance).
+- 18 Dec 2026: staff still signed in from outside the gate. Two buildings 15 m apart, each with a 150 m radius,
+  plus a 20 m allowance for vague readings, reached the street. Fixed with the 50 m accuracy rule
+  (`school_place_checked`), the sharpest-reading wait, a default radius of 80 m (40–100 m for most compounds),
+  "Check this spot" and a warning when two buildings are under 100 m apart. The live radius is the admin's to set
+  after walking the compound; don't change it in a migration.
 - Location can be faked by a determined person (developer tools, mock-location apps). The distance is evidence, not
   proof; the day register and the log are for people to check.
 

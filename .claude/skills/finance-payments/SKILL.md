@@ -70,6 +70,18 @@ explained in the results-and-reports skill): a change to what counts as "paid" c
   `payment-plans-pglite-test.mjs` in this folder (72 checks).
 - Expenses: `finance_expenses` is admins only, never deleted (`finance_void_expense` with a reason, 20261119). Spending
   requests post their receipts here when they close (`spending-requests` skill); read spending with `.is("voided_at", null)`.
+- Bank and cash expenses (20261218c, school request 18 Dec 2026): `finance_expenses.paid_from` (bank | cash, filled
+  from the method by trigger `finance_expenses_fill`, which also fills the term from the Lagos date via
+  `expense_term_for` and the year from the term), `cheque_number` (bank only), `remarks`. Admins write only through
+  `finance_save_expense(id, jsonb, reason)`: new records log "created"; edits need a reason and store
+  `{field: [old, new]}` in `finance_expense_events`; voided and spending-request expenses can't be edited. Files in
+  the private bucket `expense-files` (`expenses/<uuid>.<ext>`, 5 MB, jpeg/png/webp/pdf).
+  Pages: `src/app/admin/finance/expenses/` (tabs All / Bank / Cash / Cash book, filters, per-currency totals by
+  bank-cash, category and method, `[id]` detail with history, `export/route.ts` CSV, `expense-form.tsx`, `actions.ts`);
+  helpers in `src/lib/expenses.ts`.
+- Cash book (`/admin/finance/expenses/cash-book`): `finance_cash_entries` (opening, withdrawal, received, deposit,
+  count; removed with a reason, never deleted) plus cash fee payments, hand-typed cash expenses and cash spending
+  payouts/change. Starts at the latest opening balance; a count shows the difference. Naira only.
 
 ## Steps (changing how payments are matched)
 1. Edit `bank-match.ts`; add the case to a throwaway test (see Verify) before touching pages.

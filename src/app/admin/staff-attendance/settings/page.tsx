@@ -11,6 +11,9 @@ import { HOURS_GROUP_LABEL, ROLE_LABEL, lagosToday, loadAttendanceData, settingT
 import { saveGroupHours, saveSettings, saveSite, setPerson } from "../actions";
 import { MissingUpdate, StaffAttendanceTabs } from "../tabs";
 import { BuildingLocation } from "./building-location";
+import { CheckSpot } from "./check-spot";
+import { Alert } from "@/components/ui/alert";
+import { distanceM } from "@/lib/best-position";
 
 const HERE = "/admin/staff-attendance/settings";
 
@@ -34,12 +37,13 @@ function SiteForm({ site, first = false }: { site?: StaffSite; first?: boolean }
         <label htmlFor={`${idp}-radius`} className="gf-label">
           How far from the building still counts as at school (metres)
         </label>
-        <input id={`${idp}-radius`} name="radius_m" type="number" inputMode="numeric" min={30} max={2000} step={10} required defaultValue={site?.radius_m ?? 150} className="gf-input w-40" />
+        <input id={`${idp}-radius`} name="radius_m" type="number" inputMode="numeric" min={30} max={2000} step={10} required defaultValue={site?.radius_m ?? 80} className="gf-input w-40" />
         <p className="gf-hint">
-          Measured outward from the building. Make it wide enough to take in the gate, the car park and the grounds: 150 m suits most schools.
-          Phones are less exact indoors, so a little extra room helps.
+          Measured outward from the building. It should take in the gate and the grounds but not the street: use &quot;Check a spot&quot; below
+          to find the right number. Most compounds need 40 to 100 m.
         </p>
       </div>
+      {site ? <CheckSpot latitude={site.latitude} longitude={site.longitude} radiusM={site.radius_m} /> : null}
       {site ? (
         <div>
           <label htmlFor={`${idp}-active`} className="gf-label">
@@ -62,6 +66,14 @@ export default async function StaffAttendanceSettingsPage() {
   const today = lagosToday();
   const data = await loadAttendanceData(supabase, today, today);
   const s = data.settings;
+  const activeSites = data.sites.filter((x) => x.active);
+  const closePairs: string[] = [];
+  activeSites.forEach((x, i) =>
+    activeSites.slice(i + 1).forEach((y) => {
+      const d = Math.round(distanceM(x.latitude, x.longitude, y.latitude, y.longitude));
+      if (d < 100) closePairs.push(`"${x.name}" and "${y.name}" are only ${d} m apart.`);
+    })
+  );
   const timeField = (name: string, label: string, value: string | undefined, fallback: string, idPrefix = "set") => (
     <div>
       <label htmlFor={`${idPrefix}-${name}`} className="gf-label">
@@ -89,6 +101,11 @@ export default async function StaffAttendanceSettingsPage() {
           description="Sign-ins are checked against the building's location: the school keeps how far each person was from it, never where they were."
         />
         <CardBody className="space-y-8">
+          {closePairs.length ? (
+            <Alert tone="warning" title="Two buildings are almost in the same place">
+              {closePairs.join(" ")} A second building only helps for a second campus. Switch one off so the distance is judged from one point.
+            </Alert>
+          ) : null}
           {data.sites.map((site) => (
             <div key={site.id} className="space-y-3 border-b border-slate-100 pb-8 last:border-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -141,8 +158,8 @@ export default async function StaffAttendanceSettingsPage() {
               </fieldset>
             </div>
             <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
-              <span className="font-semibold text-slate-900">Sign-ins only inside the compound.</span> A sign-in or sign-out away from school, or
-              without a location, is refused. If someone&apos;s phone can&apos;t find its location, record their time with &quot;Correct this
+              <span className="font-semibold text-slate-900">Sign-ins only inside the compound.</span> A sign-in or sign-out away from school,
+              without a location, or from a phone that can&apos;t tell where it is to within 50 m, is refused. If someone&apos;s phone can&apos;t find its location, record their time with &quot;Correct this
               day&quot; on the Day register (a reason is required). Make sure the building and distance above cover the whole compound, gate
               included, but not the street outside.
             </p>

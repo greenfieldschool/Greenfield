@@ -6,6 +6,7 @@ import { LocateFixed, LogIn, LogOut, MapPinOff } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { signAction } from "./actions";
+import { MAX_ACCURACY_M, bestPosition } from "@/lib/best-position";
 
 type Props = {
   action: "in" | "out";
@@ -61,20 +62,28 @@ export function SignButton({ action, returnTo, requireOnSite, again, className }
       return;
     }
     setStage("locating");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => send(pos),
-      (err) => {
+    // Wait a few seconds for a sharp reading: the first one is often 100 m out.
+    bestPosition()
+      .then((pos) => {
+        if (pos.coords.accuracy > MAX_ACCURACY_M) {
+          setStage("problem");
+          setProblem(
+            `Your phone can only tell where you are to within ${Math.round(pos.coords.accuracy)} m; the school needs ${MAX_ACCURACY_M} m or better. Turn on "Precise location", step outside the building for a moment and try again.`
+          );
+          return;
+        }
+        send(pos);
+      })
+      .catch((err: { code?: number }) => {
         setStage("problem");
-        if (err.code === err.PERMISSION_DENIED) {
+        if (err?.code === 1) {
           setProblem("Location is blocked for this website. Allow location for greenfieldschool.ng in your browser or phone settings, then try again.");
-        } else if (err.code === err.TIMEOUT) {
+        } else if (err?.code === 3) {
           setProblem("Your location took too long to find. Step outside or near a window and try again.");
         } else {
           setProblem("Your location couldn't be found. Check that location is switched on, then try again.");
         }
-      },
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
-    );
+      });
   }
 
   const busy = stage === "locating" || stage === "sending";
@@ -100,7 +109,7 @@ export function SignButton({ action, returnTo, requireOnSite, again, className }
           ) : (
             <Icon className="h-5 w-5" aria-hidden="true" />
           )}
-          {stage === "locating" ? "Finding your location…" : stage === "sending" ? (action === "in" ? "Signing in…" : "Signing out…") : verb}
+          {stage === "locating" ? "Finding your location (a few seconds)…" : stage === "sending" ? (action === "in" ? "Signing in…" : "Signing out…") : verb}
         </button>
       </form>
       <div role="status" aria-live="polite">
