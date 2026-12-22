@@ -46,6 +46,7 @@ to four: the skill for the area, plus the cross-cutting skills in "Skills that g
 | [brand-logo](.claude/skills/brand-logo/SKILL.md) | The school crest/logo, its words and colours, the browser and home-screen icons, where the crest appears |
 | [staff-attendance](.claude/skills/staff-attendance/SKILL.md) | Staff signing in and out with location, the school building and radius, arrival/closing times, late/left early/absent, staff absences and closed days, corrections, the figures on the dashboard and in the management pack |
 | [learner-gate-register](.claude/skills/learner-gate-register/SKILL.md) | Learners signed in and out at the gate by Security (`/admin/gate`), who collected them, late and early, the admin day register, report, corrections and gate times (`/admin/gate-register`) |
+| [old-devices](.claude/skills/old-devices/SKILL.md) | The site crashes or looks broken on an old phone, tablet or browser (the security post's iOS 12 iPad), or a change uses a new browser feature or browser package |
 | [inventory](.claude/skills/inventory/SKILL.md) | The school inventory / asset register (`/admin/inventory`): sections, usual items, locations, counts by condition, pictures, history, report |
 | [management-pack](.claude/skills/management-pack/SKILL.md) | The weekly/monthly management information pack for leadership (`/admin/management-pack`): figures, comparisons, notes, saved history and the nightly save, printing |
 | [school-policies](.claude/skills/school-policies/SKILL.md) | Anything the school's policies decide (times, lateness, discipline, dress, assessment, admission, fees, payment plans, scholarships, rewards, staff rules), and the policy text, Policies pages and "School policy" boxes |
@@ -71,6 +72,7 @@ to four: the skill for the area, plus the cross-cutting skills in "Skills that g
 | changes how staff or families do a task | school-writing (Learn Centre / portal help) |
 | follows a school rule (times, discipline, fees, admission, rewards, staff rules) | school-policies |
 | is finished | verify-changes, then deploy only when the user asks |
+| uses a newer browser feature or adds a package that runs in the browser | old-devices |
 | comes from a school issue document | resolve-issue-doc first, then the skills above for each item |
 
 ## Stack

@@ -1,0 +1,10 @@
+const path=require("path"),fs=require("fs");const root=process.argv[2];
+const acorn=require(path.join(root,"node_modules/acorn"));
+const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):e.name.endsWith(".js")?[path.join(d,e.name)]:[]);
+const files=walk(path.join(root,".next/static"));let bad=0;
+for(const f of files){const s=fs.readFileSync(f,"utf8");
+ try{acorn.parse(s,{ecmaVersion:2019,sourceType:"script",allowHashBang:true})}catch(e){bad++;console.log("SYNTAX",path.relative(root,f),e.message,"|",s.slice(Math.max(0,e.pos-50),e.pos+50).replace(/\n/g," "))}
+}
+console.log(files.length,"files,",bad,"unreadable by iOS 12");
+const pats={"mql.addEventListener change":/addEventListener\("change"/,"ResizeObserver":/new ResizeObserver|new window\.ResizeObserver/,"randomUUID":/randomUUID/,".at()":/\.at\(-?\d/,"replaceAll":/\.replaceAll\(/,"structuredClone":/structuredClone\(/,"hasOwn":/Object\.hasOwn\(/,"showModal":/showModal/,"WeakRef":/new WeakRef/,"AbortSignal.timeout|any":/AbortSignal\.(timeout|any)/,"OffscreenCanvas":/OffscreenCanvas/,"createImageBitmap":/createImageBitmap/,"scrollend":/scrollend/,"BroadcastChannel":/new BroadcastChannel/,"lookbehind":/\(\?<[=!]/,"unicode sets /v":/\/[a-z]*v[a-z]*[,;)]\s*\.test/, "arrayBuffer()":/\.arrayBuffer\(\)/,"findLast":/\.findLast(Index)?\(/,"toSorted":/\.toSorted\(/,"dateStyle":/dateStyle/,"formatRange":/formatRange/,"ListFormat":/ListFormat/,"RelativeTime":/RelativeTimeFormat/,"isIntersecting":/IntersectionObserver\(/,"animate(":/\.animate\(/,"requestSubmit":/requestSubmit/,"replaceChildren":/replaceChildren/,"randomValues":/getRandomValues/,"submitter":/\.submitter/,"TextEncoder/ReadableStream":/new (ReadableStream|TransformStream|CompressionStream)/};
+for(const [n,r] of Object.entries(pats)){const h=files.filter(f=>r.test(fs.readFileSync(f,"utf8"))).map(f=>path.relative(path.join(root,".next/static/chunks"),f));if(h.length)console.log(n.padEnd(30),h.length,h.slice(0,7).join(" "))}

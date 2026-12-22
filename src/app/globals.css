@@ -558,7 +558,9 @@ html.gf-intro-on .gf-draw path {
   }
   body.gf-print-slips .gf-slips {
     position: absolute;
-    inset: 0 0 auto 0;
+    top: 0;
+    right: 0;
+    left: 0;
   }
   .gf-report-card {
     break-after: page;

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
+import { OldBrowserSupport } from "@/components/old-browser-support";
 import "./globals.css";
 
 const sans = Plus_Jakarta_Sans({
@@ -39,8 +40,12 @@ export default function RootLayout({
   children: ReactNode;
 }>) {
   return (
-    // suppressHydrationWarning: the home page intro adds a class to <html> before React starts (IntroCurtain).
+    // suppressHydrationWarning: the home page intro (IntroCurtain) and OldBrowserSupport add a class to <html> before
+    // React starts.
     <html lang="en" className={`${sans.variable} ${display.variable}`} suppressHydrationWarning>
+      <head>
+        <OldBrowserSupport />
+      </head>
       <body className="font-sans">{children}</body>
     </html>
   );

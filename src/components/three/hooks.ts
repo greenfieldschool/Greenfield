@@ -33,12 +33,13 @@ export function useInView<T extends Element>(rootMargin = "200px") {
 
 let webglSupport: boolean | undefined;
 
-// Checked once per page load. The test context is released straight away: browsers only allow about 16 at once.
+// Checked once per page load. WebGL 2 is needed: three.js dropped WebGL 1, so a device that only has WebGL 1 (iPads on
+// iOS 14 and older) would crash the page when a scene starts. The test context is released straight away: browsers only allow about 16 at once.
 function detectWebGL() {
   if (webglSupport !== undefined) return webglSupport;
   try {
     const canvas = document.createElement("canvas");
-    const gl = window.WebGLRenderingContext ? canvas.getContext("webgl2") || canvas.getContext("webgl") : null;
+    const gl = window.WebGL2RenderingContext ? canvas.getContext("webgl2") : null;
     webglSupport = Boolean(gl);
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch {
@@ -47,7 +48,7 @@ function detectWebGL() {
   return webglSupport;
 }
 
-/** WebGL can be missing (old devices, blocked GPU); scenes fall back to their static design. */
+/** WebGL 2 can be missing (old devices, blocked GPU); scenes fall back to their static design. */
 export function useWebGLAvailable() {
   const [ok, setOk] = useState<boolean | null>(null);
   useEffect(() => setOk(detectWebGL()), []);
