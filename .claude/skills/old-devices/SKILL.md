@@ -42,9 +42,14 @@ an iPad uses the same engine as Safari, so installing another browser doesn't he
 ## Pitfalls we hit
 - 22 Dec 2026: every public page crashed on `matchMedia().addEventListener` (Safari 14+), and the sign-in pages crashed
   separately on code in the Supabase packages. Fixing only the home page would have left Security locked out.
+- The first fix passed the proxy and still failed on the real iPad: Safari 12 hides the name `MediaQueryList`
+  (`NoInterfaceObject`), so `window.MediaQueryList.prototype` found nothing to patch. Check what iOS 12 really has in
+  its source: `https://raw.githubusercontent.com/WebKit/WebKit/safari-607-branch/Source/WebCore/` (the `.idl` files),
+  and keep the proxy as strict as that.
 - Next's saved build cache (also kept by Vercel) ignores a change to `transpilePackages` and ships the old code.
 - "Has WebGL" passed on this iPad, but three.js needs WebGL 2 and crashes without it.
 - The test browser's own tools report "Object.hasOwn is not a function" under the proxy. Next covers that one itself.
+- `next dev` and `next start` share `.next`: starting the dev server breaks the built site's styles. Run one at a time.
 - The Browser pane freezes animations while hidden: show it before judging the home page.
 
 ## Expert review

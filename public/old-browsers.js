@@ -6,10 +6,36 @@
   var w = window;
 
   // Screen-size and motion changes: Safari before 14 only has addListener. Without this every page crashes.
-  var mql = w.MediaQueryList && w.MediaQueryList.prototype;
-  if (mql && !mql.addEventListener) {
-    mql.addEventListener = function (type, fn) { if (type === "change" && this.addListener) this.addListener(fn); };
-    mql.removeEventListener = function (type, fn) { if (type === "change" && this.removeListener) this.removeListener(fn); };
+  // Safari 12 hides the name MediaQueryList, so take the shared parent from a real one instead of looking it up.
+  function addListening(target) {
+    target.addEventListener = function (type, fn) { if (type === "change" && this.addListener) this.addListener(fn); };
+    target.removeEventListener = function (type, fn) { if (type === "change" && this.removeListener) this.removeListener(fn); };
+  }
+  if (w.matchMedia && !w.matchMedia("all").addEventListener) {
+    addListening(Object.getPrototypeOf(w.matchMedia("all")));
+    if (!w.matchMedia("all").addEventListener) {
+      var original = w.matchMedia;
+      w.matchMedia = function (query) {
+        var m = original.call(w, query);
+        if (!m.addEventListener) addListening(m);
+        return m;
+      };
+    }
+  }
+
+  // Knowing what is on screen (iOS 12.0 and 12.1 don't): treat everything as visible.
+  if (!w.IntersectionObserver) {
+    w.IntersectionObserver = function (callback) {
+      var self = this;
+      self.observe = function (el) {
+        setTimeout(function () {
+          var r = el.getBoundingClientRect();
+          callback([{ target: el, isIntersecting: true, intersectionRatio: 1, boundingClientRect: r, intersectionRect: r, rootBounds: null, time: 0 }], self);
+        }, 0);
+      };
+      self.unobserve = self.disconnect = function () {};
+      self.takeRecords = function () { return []; };
+    };
   }
 
   if (!Array.prototype.at) {

@@ -6,7 +6,7 @@ const strip=`<script>(function(){
 var M=MediaQueryList.prototype;try{delete EventTarget.prototype.__x}catch(e){}
 Object.defineProperty(M,"addEventListener",{value:undefined,configurable:true,writable:true});
 Object.defineProperty(M,"removeEventListener",{value:undefined,configurable:true,writable:true});
-["ResizeObserver","PointerEvent","HTMLDialogElement","createImageBitmap","BroadcastChannel","OffscreenCanvas","WebGL2RenderingContext","Notification","PushManager","requestIdleCallback","structuredClone","WeakRef"].forEach(function(k){try{delete window[k]}catch(e){}});
+["MediaQueryList","ResizeObserver","PointerEvent","HTMLDialogElement","createImageBitmap","BroadcastChannel","OffscreenCanvas","WebGL2RenderingContext","Notification","PushManager","requestIdleCallback","structuredClone","WeakRef"].forEach(function(k){try{delete window[k]}catch(e){}});
 delete Array.prototype.at;delete String.prototype.at;delete String.prototype.replaceAll;delete Object.hasOwn;delete Array.prototype.findLast;delete Array.prototype.findLastIndex;delete Array.prototype.toSorted;delete Promise.allSettled;delete String.prototype.matchAll;
 delete Blob.prototype.arrayBuffer;delete Blob.prototype.text;delete Blob.prototype.stream;delete Crypto.prototype.randomUUID;delete HTMLFormElement.prototype.requestSubmit;
 delete Element.prototype.setPointerCapture;delete Element.prototype.releasePointerCapture;delete Element.prototype.animate;delete Element.prototype.replaceChildren;
