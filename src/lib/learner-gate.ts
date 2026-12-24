@@ -28,6 +28,29 @@ export const DEFAULT_GATE_SETTINGS: GateSettings = {
   latest_pickup: "17:00"
 };
 
+/** The one device an admin has approved for the gate (20261224_gate_device.sql). It may use a less exact location
+ *  reading, up to its own limit; every other device keeps the 50 m rule. The database decides on every entry. */
+export type ApprovedGateDevice = { name: string; maxAccuracyM: number };
+
+export type GateDeviceRow = {
+  id: string;
+  name: string;
+  max_accuracy_m: number;
+  code_expires_at: string | null;
+  approved_by_name: string | null;
+  paired_at: string | null;
+  paired_by_name: string | null;
+  last_used_at: string | null;
+  last_accuracy_m: number | null;
+};
+export const GATE_DEVICE_COLUMNS =
+  "id, name, max_accuracy_m, code_expires_at, approved_by_name, paired_at, paired_by_name, last_used_at, last_accuracy_m";
+
+export const GATE_DEVICE_LIMITS = [65, 100, 150, 200];
+
+/** Holds the approved device's secret. Only the server reads it, and the browser sends it to the gate screen only. */
+export const GATE_DEVICE_COOKIE = "gf_gate_device";
+
 export type GateLogRow = {
   id: string;
   student_id: string;

@@ -10,7 +10,8 @@ A page crashes or looks wrong on an older device, or a change uses a browser fea
 Safari 12. Not for a slow site (database-performance) or a location refused at the gate (staff-attendance).
 
 The school's security post signs staff and learners in on an iPad Air 1 (MD785LL/B). It stops at iOS 12.5. Chrome on
-an iPad uses the same engine as Safari, so installing another browser doesn't help.
+an iPad uses the same engine as Safari, so installing another browser doesn't help. It has no GPS (Wi-Fi location
+only), so an admin can approve it as the one gate device with a wider limit (learner-gate-register skill).
 
 ## Where things live
 - `src/components/old-browser-support.tsx`: a tiny check in the root layout's `<head>`. Only a browser missing something

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { CheckCircle2, LocateFixed, LogIn, LogOut, MapPinOff, RotateCcw, Search, UserRound } from "lucide-react";
+import { CheckCircle2, LocateFixed, LogIn, LogOut, MapPinOff, RotateCcw, Search, TabletSmartphone, UserRound } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/cn";
@@ -14,10 +14,11 @@ import {
   closingFor,
   mustBeCollected,
   timeLabel,
+  type ApprovedGateDevice,
   type CollectedKind,
   type GateSettings
 } from "@/lib/learner-gate";
-import { findLearners, recentTaps, signLearner, undoTap, type GateMatch, type GateTap } from "./actions";
+import { approveThisDevice, findLearners, recentTaps, signLearner, undoTap, type GateMatch, type GateTap } from "./actions";
 
 // The gate device stays in one place, so one sharp reading is kept and reused for two minutes instead of asking the
 // phone again for every learner (which takes a few seconds each time). The database still checks every reading.
@@ -51,7 +52,18 @@ function initials(name: string) {
     .join("");
 }
 
-export function GateScreen({ settings, operatorName }: { settings: GateSettings; operatorName: string }) {
+export function GateScreen({
+  settings,
+  operatorName,
+  device: approved,
+  switchedOff = false
+}: {
+  settings: GateSettings;
+  operatorName: string;
+  device: ApprovedGateDevice | null;
+  switchedOff?: boolean;
+}) {
+  const [device, setDevice] = useState<ApprovedGateDevice | null>(approved);
   const [loc, setLoc] = useState<LocState>({ kind: "checking" });
   const [code, setCode] = useState("");
   const [matches, setMatches] = useState<GateMatch[] | null>(null);
@@ -63,11 +75,20 @@ export function GateScreen({ settings, operatorName }: { settings: GateSettings;
   const input = useRef<HTMLInputElement>(null);
   const readingRef = useRef<Reading | null>(null);
 
+  // The approved gate device has its own limit; every other device keeps the school's 50 m.
   const locate = useCallback(async (): Promise<Reading | null> => {
     setLoc({ kind: "checking" });
     try {
-      const pos = await bestPosition({ goodEnoughM: 20, maxWaitMs: 8000 });
-      if (pos.coords.accuracy > MAX_ACCURACY_M) {
+      const pos = await bestPosition({ goodEnoughM: device ? MAX_ACCURACY_M : 20, maxWaitMs: 8000 });
+      const metres = Math.round(pos.coords.accuracy);
+      if (device && metres > device.maxAccuracyM) {
+        setLoc({
+          kind: "problem",
+          text: `This device can only tell where it is to within ${metres} m; its limit is ${device.maxAccuracyM} m. Check Wi-Fi is on, move it near a window and try again. If it keeps happening, tell an admin the ${metres} m.`
+        });
+        return null;
+      }
+      if (!device && pos.coords.accuracy > MAX_ACCURACY_M) {
         setLoc({
           kind: "problem",
           text: `This phone can only tell where it is to within ${Math.round(pos.coords.accuracy)} m; the school needs ${MAX_ACCURACY_M} m or better. Turn on precise location (GPS) and try again.`
@@ -89,7 +110,7 @@ export function GateScreen({ settings, operatorName }: { settings: GateSettings;
       });
       return null;
     }
-  }, []);
+  }, [device]);
 
   const freshReading = useCallback(async () => {
     const r = readingRef.current;
@@ -177,7 +198,12 @@ export function GateScreen({ settings, operatorName }: { settings: GateSettings;
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <LocationChip loc={loc} onRetry={() => locate()} />
+      <LocationChip loc={loc} device={device} onRetry={() => locate()} />
+      {switchedOff && !device ? (
+        <p className="rounded-2xl border border-brand-gold-200 bg-brand-gold-50 px-4 py-2.5 text-sm text-brand-gold-900">
+          This is no longer the approved gate device, so it needs a location within {MAX_ACCURACY_M} m like any other. An admin can give you a new code.
+        </p>
+      ) : null}
 
       <p className="text-sm text-slate-600">
         On time until <strong>{timeLabel(settings.arrive_by)}</strong> · gate closes <strong>{timeLabel(settings.gate_closes)}</strong> · closing today{" "}
@@ -311,16 +337,83 @@ export function GateScreen({ settings, operatorName }: { settings: GateSettings;
           You can undo your own entry for 10 minutes. After that, an admin corrects it.
         </p>
       </div>
+
+      {device ? null : (
+        <ApproveDevice
+          onApproved={(d) => {
+            readingRef.current = null;
+            setError("");
+            setDone({ text: `This is now the gate device (${d.name}).`, tone: "green" });
+            setDevice(d);
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function LocationChip({ loc, onRetry }: { loc: LocState; onRetry: () => void }) {
+/** Turns this device into the approved gate device with the code an admin made (Times & log). */
+export function ApproveDevice({ onApproved }: { onApproved: (d: ApprovedGateDevice) => void }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  return (
+    <details className="rounded-2xl border border-slate-200 bg-white shadow-card">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">
+        <TabletSmartphone className="mr-1.5 inline h-4 w-4 text-slate-500" aria-hidden="true" />
+        Make this the gate device
+      </summary>
+      <form
+        className="space-y-3 border-t border-slate-100 p-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setError("");
+          startTransition(async () => {
+            const res = await approveThisDevice(code);
+            if (res.ok) onApproved(res.device);
+            else setError(res.error);
+          });
+        }}
+      >
+        <p className="text-sm text-slate-600">
+          Only for the device that stays at the security post. Ask an admin for the 8-digit code and type it here. It works for 15 minutes.
+        </p>
+        <div>
+          <label htmlFor="gate-device-code" className="gf-label">
+            Code from the admin
+          </label>
+          <input
+            id="gate-device-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={12}
+            required
+            placeholder="1234 5678"
+            aria-describedby={error ? "gate-device-error" : undefined}
+            className="gf-input mt-1 text-xl font-semibold tracking-widest"
+          />
+          {error ? (
+            <p id="gate-device-error" role="alert" className="mt-1 text-sm font-medium text-rose-700">
+              {error}
+            </p>
+          ) : null}
+        </div>
+        <button type="submit" className={buttonClasses({})} disabled={pending}>
+          {pending ? "Checking…" : "Approve this device"}
+        </button>
+      </form>
+    </details>
+  );
+}
+
+export function LocationChip({ loc, device, onRetry }: { loc: LocState; device: ApprovedGateDevice | null; onRetry: () => void }) {
   if (loc.kind === "checking") {
     return (
       <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600">
         <LocateFixed className="h-4 w-4 animate-pulse" aria-hidden="true" />
-        Checking this phone is at the school (a few seconds)…
+        Checking this device is at the school (a few seconds)…
       </div>
     );
   }
@@ -330,6 +423,7 @@ function LocationChip({ loc, onRetry }: { loc: LocState; onRetry: () => void }) 
         <span className="flex items-center gap-2">
           <LocateFixed className="h-4 w-4" aria-hidden="true" />
           Location found (to within {loc.reading.accuracy} m)
+          {device ? ` · ${device.name}, limit ${device.maxAccuracyM} m` : ""}
         </span>
         <button type="button" className="gf-link text-sm" onClick={onRetry}>
           Check again

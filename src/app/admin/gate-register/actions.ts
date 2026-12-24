@@ -66,3 +66,47 @@ export async function saveGateSettingsAction(formData: FormData) {
   revalidatePath("/admin/gate-register");
   back(here, "Gate times saved.");
 }
+
+/** Makes the one-time code for the gate device. Returned to the page, never put in a web address. */
+export async function makeGateDeviceCode(
+  name: string,
+  limit: number
+): Promise<{ ok: true; code: string; until: string } | { ok: false; error: string }> {
+  const supabase = getSupabaseServerClient();
+  if (!supabase) return { ok: false, error: "The website isn't connected to its database." };
+  const { data, error } = await supabase.rpc("learner_gate_device_code", {
+    p_name: String(name ?? "").slice(0, 60),
+    p_limit: Number.isFinite(limit) ? Math.round(limit) : 100
+  });
+  if (error) return { ok: false, error: deviceError(error.message) };
+  const j = (data ?? {}) as { code?: string; expires_at?: string };
+  if (!j.code || !j.expires_at) return { ok: false, error: "The code couldn't be made. Please try again." };
+  revalidatePath("/admin/gate-register/settings");
+  return { ok: true, code: j.code, until: j.expires_at };
+}
+
+function deviceError(message: string) {
+  if (/does not exist|schema cache|could not find/i.test(message)) return "The gate device needs its database update (20261224_gate_device.sql).";
+  return friendly(message);
+}
+
+export async function changeGateDeviceLimitAction(formData: FormData) {
+  const supabase = getSupabaseServerClient();
+  if (!supabase) return;
+  const here = "/admin/gate-register/settings";
+  const limit = Number(formData.get("limit"));
+  const { error } = await supabase.rpc("learner_gate_device_limit", { p_id: String(formData.get("id") ?? ""), p_limit: limit });
+  if (error) back(here, deviceError(error.message), "error");
+  revalidatePath(here);
+  back(here, `The gate device now accepts a location within ${limit} m.`);
+}
+
+export async function switchOffGateDeviceAction(formData: FormData) {
+  const supabase = getSupabaseServerClient();
+  if (!supabase) return;
+  const here = "/admin/gate-register/settings";
+  const { error } = await supabase.rpc("learner_gate_device_off", { p_id: String(formData.get("id") ?? "") });
+  if (error) back(here, deviceError(error.message), "error");
+  revalidatePath(here);
+  back(here, "The gate device is switched off. It now needs a location within 50 m, like any other device.");
+}

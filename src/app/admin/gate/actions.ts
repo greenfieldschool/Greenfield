@@ -1,7 +1,8 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
-import type { CollectedKind } from "@/lib/learner-gate";
+import { GATE_DEVICE_COOKIE, type ApprovedGateDevice, type CollectedKind } from "@/lib/learner-gate";
 
 // The gate screen's actions. They return results instead of redirecting, so the guard stays on one quick screen.
 // The database functions check who is asking (Security or admin), the location and the times; nothing here decides.
@@ -39,6 +40,30 @@ function plain(message: string | undefined): string {
   return m;
 }
 
+// The approved gate device keeps its secret in a cookie that page scripts can't read. Browsers cap a cookie at about
+// 400 days, so it is renewed on every entry.
+function keepDevice(secret: string) {
+  cookies().set(GATE_DEVICE_COOKIE, secret, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/admin/gate",
+    maxAge: 60 * 60 * 24 * 400
+  });
+}
+
+/** Security types the admin's one-time code on the device, which makes it the gate device. */
+export async function approveThisDevice(code: string): Promise<{ ok: true; device: ApprovedGateDevice } | { ok: false; error: string }> {
+  const supabase = getSupabaseServerClient();
+  if (!supabase) return { ok: false, error: "The website isn't connected to its database." };
+  const { data, error } = await supabase.rpc("learner_gate_device_pair", { p_code: String(code ?? "").slice(0, 20) });
+  if (error) return { ok: false, error: plain(error.message) };
+  const j = (data ?? {}) as { ok?: boolean; error?: string; token?: string; name?: string; max_accuracy_m?: number };
+  if (!j.ok || !j.token) return { ok: false, error: j.error ?? "That code didn't work. Ask an admin for a new one." };
+  keepDevice(j.token);
+  return { ok: true, device: { name: j.name ?? "Gate device", maxAccuracyM: Number(j.max_accuracy_m) || 50 } };
+}
+
 export async function findLearners(code: string): Promise<{ ok: true; matches: GateMatch[] } | { ok: false; error: string }> {
   const supabase = getSupabaseServerClient();
   if (!supabase) return { ok: false, error: "The website isn't connected to its database." };
@@ -65,7 +90,8 @@ export async function signLearner(
   const supabase = getSupabaseServerClient();
   if (!supabase) return { ok: false, error: "The website isn't connected to its database." };
   const num = (v: number | null) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-  const { data, error } = await supabase.rpc("learner_gate_sign", {
+  const secret = cookies().get(GATE_DEVICE_COOKIE)?.value;
+  const entry = {
     p_student: input.studentId,
     p_action: input.action === "out" ? "out" : "in",
     p_lat: num(input.lat),
@@ -74,8 +100,13 @@ export async function signLearner(
     p_reason: (input.reason ?? "").slice(0, 300) || null,
     p_collected_kind: input.action === "out" ? input.collectedKind || null : null,
     p_collected_by: input.action === "out" ? (input.collectedBy ?? "").slice(0, 120) || null : null
-  });
+  };
+  // The database checks the secret: a device that isn't approved, or no longer is, gets the ordinary 50 m rule.
+  const { data, error } = secret
+    ? await supabase.rpc("learner_gate_sign_device", { p_device: secret, ...entry })
+    : await supabase.rpc("learner_gate_sign", entry);
   if (error) return { ok: false, error: plain(error.message) };
+  if (secret) keepDevice(secret);
   const j = (data ?? {}) as { name?: string; status?: string; at?: string };
   return { ok: true, name: j.name ?? "", status: j.status ?? "", at: j.at ?? new Date().toISOString() };
 }

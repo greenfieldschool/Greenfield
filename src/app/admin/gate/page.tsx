@@ -1,8 +1,9 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/ui/page-header";
 import { Alert } from "@/components/ui/alert";
-import { DEFAULT_GATE_SETTINGS, GATE_SETTINGS_COLUMNS, type GateSettings } from "@/lib/learner-gate";
+import { DEFAULT_GATE_SETTINGS, GATE_DEVICE_COOKIE, GATE_SETTINGS_COLUMNS, type ApprovedGateDevice, type GateSettings } from "@/lib/learner-gate";
 import { LEARN } from "@/lib/learn-guides";
 import { GateScreen } from "./gate-screen";
 
@@ -27,12 +28,23 @@ export default async function GatePage() {
   const missing = Boolean(error && /relation|does not exist|schema cache/i.test(error.message));
   const settings: GateSettings = { ...DEFAULT_GATE_SETTINGS, ...((data ?? {}) as Partial<GateSettings>) };
 
+  // Is this the device an admin approved? Only a device that holds a secret asks.
+  const secret = cookies().get(GATE_DEVICE_COOKIE)?.value;
+  let device: ApprovedGateDevice | null = null;
+  let switchedOff = false;
+  if (secret && !missing) {
+    const res = await supabase.rpc("learner_gate_device_status", { p_device: secret });
+    const j = (res.data ?? {}) as { approved?: boolean; name?: string; max_accuracy_m?: number };
+    if (j.approved) device = { name: j.name ?? "Gate device", maxAccuracyM: Number(j.max_accuracy_m) || 50 };
+    else switchedOff = !res.error;
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Security post"
         title="Learner gate register"
-        description="Sign learners in when they arrive and out when they leave. It only works on this phone inside the school compound."
+        description="Sign learners in when they arrive and out when they leave. It only works inside the school compound."
         learn={LEARN.gateRegister}
       />
       {missing ? (
@@ -41,7 +53,7 @@ export default async function GatePage() {
           website to run it.
         </Alert>
       ) : (
-        <GateScreen settings={settings} operatorName={String(profile?.full_name ?? "")} />
+        <GateScreen settings={settings} operatorName={String(profile?.full_name ?? "")} device={device} switchedOff={switchedOff} />
       )}
     </div>
   );

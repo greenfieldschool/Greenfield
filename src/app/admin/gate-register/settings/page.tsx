@@ -7,8 +7,9 @@ import SubmitButton from "@/components/submit-button";
 import UrlToast from "@/components/url-toast";
 import { LEARN } from "@/lib/learn-guides";
 import { formatLagosDateTime } from "@/lib/lagos-dates";
-import { DEFAULT_GATE_SETTINGS, GATE_SETTINGS_COLUMNS, timeLabel, type GateSettings } from "@/lib/learner-gate";
+import { DEFAULT_GATE_SETTINGS, GATE_DEVICE_COLUMNS, GATE_SETTINGS_COLUMNS, timeLabel, type GateDeviceRow, type GateSettings } from "@/lib/learner-gate";
 import { saveGateSettingsAction } from "../actions";
+import { GateDeviceCard } from "./gate-device-card";
 import { GateMissingUpdate, GateRegisterTabs, isMissingTable } from "../tabs";
 
 // Gate times (from the school policy by default) and the full log of every entry, undo and correction. Admins only.
@@ -29,8 +30,24 @@ const ACTION_LABEL: Record<string, string> = {
   undone_in: "sign-in undone",
   undone_out: "sign-out undone",
   corrected: "corrected by an admin",
-  settings: "Gate times changed"
+  settings: "Gate times changed",
+  device_code: "Gate device code made",
+  device_approved: "Gate device approved",
+  device_limit: "Gate device limit changed",
+  device_off: "Gate device switched off"
 };
+
+// What the log adds after each entry, in words.
+function extraFor(action: string, d: Record<string, unknown>) {
+  const text = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
+  if (action === "settings") return `on time until ${timeLabel(text("arrive_by"))}, gate closes ${timeLabel(text("gate_closes"))}`;
+  if (action.startsWith("device_")) {
+    const limit = typeof d.limit_m === "number" ? `within ${d.limit_m} m${typeof d.was_m === "number" ? ` (was ${d.was_m} m)` : ""}` : "";
+    return [text("device"), limit, text("replaced") ? `replaces ${text("replaced")}` : ""].filter(Boolean).join(" · ");
+  }
+  const where = typeof d.accuracy_m === "number" && text("gate_device") ? `${text("gate_device")}, location within ${d.accuracy_m} m` : "";
+  return [text("reason"), text("note"), text("collected_by") ? `collected by ${text("collected_by")}` : "", where].filter(Boolean).join(" · ");
+}
 
 const FIELDS: { key: keyof GateSettings; label: string; hint: string }[] = [
   { key: "opens_at", label: "Register opens", hint: "Nobody can be signed in before this." },
@@ -46,10 +63,11 @@ const FIELDS: { key: keyof GateSettings; label: string; hint: string }[] = [
 export default async function GateSettingsPage() {
   const supabase = getSupabaseServerClient();
   if (!supabase) return null;
-  const [settingsRes, eventsRes, sitesRes] = await Promise.all([
+  const [settingsRes, eventsRes, sitesRes, devicesRes] = await Promise.all([
     supabase.from("learner_gate_settings").select(`${GATE_SETTINGS_COLUMNS}, updated_at`).maybeSingle(),
     supabase.from("learner_gate_events").select("id, action, student_name, gate_date, detail, done_by_name, created_at").order("created_at", { ascending: false }).limit(100),
-    supabase.from("staff_attendance_sites").select("id").eq("active", true).limit(1)
+    supabase.from("staff_attendance_sites").select("id").eq("active", true).limit(1),
+    supabase.from("learner_gate_devices").select(GATE_DEVICE_COLUMNS).is("off_at", null)
   ]);
   if (settingsRes.error && isMissingTable(settingsRes.error.message)) {
     return (
@@ -62,6 +80,7 @@ export default async function GateSettingsPage() {
   }
   const s: GateSettings = { ...DEFAULT_GATE_SETTINGS, ...((settingsRes.data ?? {}) as Partial<GateSettings>) };
   const events = (eventsRes.data ?? []) as Event[];
+  const devices = (devicesRes.data ?? []) as GateDeviceRow[];
   const noBuilding = !sitesRes.error && (sitesRes.data ?? []).length === 0;
 
   return (
@@ -112,26 +131,32 @@ export default async function GateSettingsPage() {
         </CardBody>
       </Card>
 
+      {devicesRes.error ? (
+        isMissingTable(devicesRes.error.message) ? (
+          <Alert tone="warning" title="Database update needed for the gate device">
+            Approving the security post&apos;s iPad needs the update 20261224_gate_device.sql. Everything else on this page works without it.
+          </Alert>
+        ) : (
+          <Alert tone="danger">The gate device couldn&apos;t be loaded. Refresh the page to try again.</Alert>
+        )
+      ) : (
+        <GateDeviceCard device={devices.find((d) => d.paired_at) ?? null} waiting={devices.find((d) => !d.paired_at) ?? null} />
+      )}
+
       <Card>
-        <CardHeader title="Log" description="The latest 100 entries, undos, corrections and changes to the times." />
+        <CardHeader title="Log" description="The latest 100 entries, undos, corrections and changes to the times or the gate device." />
         <CardBody>
           {events.length === 0 ? (
             <p className="text-sm text-slate-500">Nothing recorded yet.</p>
           ) : (
             <ul className="space-y-2 text-sm">
               {events.map((e) => {
-                const d = e.detail ?? {};
-                const extra =
-                  e.action === "settings"
-                    ? `on time until ${timeLabel(String(d.arrive_by ?? ""))}, gate closes ${timeLabel(String(d.gate_closes ?? ""))}`
-                    : [typeof d.reason === "string" ? d.reason : "", typeof d.note === "string" ? d.note : "", typeof d.collected_by === "string" ? `collected by ${d.collected_by}` : ""]
-                        .filter(Boolean)
-                        .join(" · ");
+                const extra = extraFor(e.action, e.detail ?? {});
                 return (
                   <li key={e.id} className="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-2 last:border-0">
                     <span>
-                      {e.action === "settings" ? (
-                        <span className="font-medium text-slate-900">{ACTION_LABEL.settings}</span>
+                      {e.action === "settings" || e.action.startsWith("device_") ? (
+                        <span className="font-medium text-slate-900">{ACTION_LABEL[e.action] ?? e.action}</span>
                       ) : (
                         <>
                           <span className="font-medium text-slate-900">{e.student_name}</span> {ACTION_LABEL[e.action] ?? e.action}
