@@ -16,8 +16,9 @@ export function googleAuthUrl(redirectUri: string, state: string) {
     response_type: "code",
     scope: GMAIL_SCOPES.join(" "),
     access_type: "offline",
-    // Always ask, so Google returns a long-lived key even when reconnecting.
-    prompt: "consent",
+    // select_account: always show the list of Google accounts, or Google quietly uses the one the browser is signed
+    // in to. consent: always ask, so Google returns a long-lived key even when reconnecting.
+    prompt: "select_account consent",
     include_granted_scopes: "true",
     state
   });

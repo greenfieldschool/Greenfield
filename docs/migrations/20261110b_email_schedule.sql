@@ -1,3 +1,7 @@
+-- DON'T RUN THIS FILE: use 20261225_email_job_fix.sql instead. This one was run with its placeholder still in it and
+-- the address without "www", so no email was ever sent. It now stops itself; kept for the record.
+do $$ begin raise exception 'Use 20261225_email_job_fix.sql instead of this file. Nothing was changed.'; end; $$;
+--
 -- Sends waiting school emails every 5 minutes (optional but recommended). Run AFTER 20261110_email.sql, once Gmail
 -- is connected. Before running it, replace PASTE_CRON_SECRET_HERE with the CRON_SECRET set on Vercel.
 --

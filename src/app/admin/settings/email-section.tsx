@@ -203,8 +203,8 @@ export async function EmailSection() {
         ) : (
           <>
             <p className="text-sm text-slate-700">
-              Not connected. Click below and sign in to Google as <span className="font-semibold">greenfieldschslekki@gmail.com</span>, then allow the website to
-              send email. It can only send; it can&apos;t read the mailbox.
+              Not connected. Click below and choose <span className="font-semibold">greenfieldschslekki@gmail.com</span> from
+              Google&apos;s list (or &ldquo;Use another account&rdquo; if it isn&apos;t there), then allow the website to send email. It can only send; it can&apos;t read the mailbox.
             </p>
             {status?.queued ? <p className="text-sm text-slate-600">{status.queued} emails are waiting and will go once Gmail is connected.</p> : null}
             {ready ? (

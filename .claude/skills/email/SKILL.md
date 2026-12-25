@@ -11,8 +11,9 @@ parents get by email and how they switch it off. Portal-only notifications (the 
 
 ## Where things live
 - Set-up for a new environment: `docs/email-setup.md` (Google Cloud OAuth client, Vercel env vars, SQL, Connect).
-- SQL: `docs/migrations/20261110_email.sql` (+ optional `20261110b_email_schedule.sql`: pg_cron + pg_net call
-  `/api/email/send` every 5 minutes with the CRON_SECRET; Vercel Cron in `vercel.json` is a daily backup).
+- SQL: `docs/migrations/20261110_email.sql` + `20261225_email_job_fix.sql`: pg_cron runs
+  `email_kick()` every 5 minutes, which calls `/api/email/send` (www address) with `greenfield_cron_secret` from Vault
+  when something is waiting (never run `20261110b_email_schedule.sql`, it had the password pasted in; Vercel Cron in `vercel.json` is a daily backup).
   - `email_settings` (one row: sender, encrypted refresh token; no grants, server only), `email_preferences`
     (own row: notifications / messages / announcements, default on), `email_outbox` (server only), `announcements`.
   - Queueing is only in the database: trigger on `notifications` (parents only, one per thing per 12 h, skips
@@ -44,6 +45,13 @@ parents get by email and how they switch it off. Portal-only notifications (the 
 - Every email: List-Unsubscribe + List-Unsubscribe-Post headers and a visible "Stop these emails" link.
 
 ## Pitfalls
+- Found 24 Dec 2026: no email had ever been sent. The job was run with `PASTE_CRON_SECRET_HERE` still in it, and
+  `greenfieldschool.ng` redirects to `www`, which drops the password. pg_cron says "succeeded" either way, because it
+  only asks pg_net to call. Look at `net._http_response` (kept about 6 hours) and at how many emails are `sent`.
+- Google's sign-in link needs `prompt=select_account consent`. With `consent` alone it skips the account list and uses
+  whichever account the browser is signed in to (26 Dec 2026), so staff could connect their own Gmail by mistake.
+- Connecting Gmail after a gap sends everything waiting. Look at the queue by category and age first, and cancel what
+  is out of date (`skipped`, never deleted).
 - Until 23 Nov 2026 no message email was queued: `email_from_chat_message` compared the enum `profiles.role` with a
   text array and its error handler hid the failure. Fixed in `20261123c_school_office_messages.sql`. Test triggers
   against the full schema (enums included), not stub tables.
@@ -64,6 +72,7 @@ Before calling the work done, answer these as an email deliverability and school
   switched off and turned back on.
 
 ## Verify
+- `email-job-pglite-test.mjs` in this folder (23 checks: the job, the stored password, old emails; steps at its top).
 - `node .claude/skills/email/pglite-test.mjs docs/migrations/20261110_email.sql` (34 checks; runs
   20261109_notifications.sql first, path set inside).
 - `node --experimental-transform-types .claude/skills/email/engine-test.ts` after copying `src/lib/email/*.ts` with
