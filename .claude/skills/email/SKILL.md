@@ -48,6 +48,9 @@ parents get by email and how they switch it off. Portal-only notifications (the 
 - Found 24 Dec 2026: no email had ever been sent. The job was run with `PASTE_CRON_SECRET_HERE` still in it, and
   `greenfieldschool.ng` redirects to `www`, which drops the password. pg_cron says "succeeded" either way, because it
   only asks pg_net to call. Look at `net._http_response` (kept about 6 hours) and at how many emails are `sent`.
+- Links in emails must use the www address (`SITE_URL` in `gmail.ts` makes sure, whatever NEXT_PUBLIC_SITE_URL says).
+  Without www the site redirects, and a mail app's own Unsubscribe button (a POST) may not follow it.
+- The header and button follow the link: `/admin/…` says staff dashboard, `/portal/…` says portal.
 - Google's sign-in link needs `prompt=select_account consent`. With `consent` alone it skips the account list and uses
   whichever account the browser is signed in to (26 Dec 2026), so staff could connect their own Gmail by mistake.
 - Connecting Gmail after a gap sends everything waiting. Look at the queue by category and age first, and cancel what

@@ -3,7 +3,11 @@
 
 export const GMAIL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.send"];
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://greenfieldschool.ng").replace(/\/$/, "");
+// Links in emails. Always the www address: the one without it answers with a redirect, which mail apps' own
+// "Unsubscribe" button (a direct POST) may not follow.
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.greenfieldschool.ng")
+  .replace(/\/$/, "")
+  .replace(/^https?:\/\/greenfieldschool\.ng$/i, "https://www.greenfieldschool.ng");
 
 export function googleConfigured() {
   return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.EMAIL_TOKEN_KEY);

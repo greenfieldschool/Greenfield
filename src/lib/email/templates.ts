@@ -32,11 +32,13 @@ const BUTTON: Record<EmailCategory, string> = {
   notification: "Open it on the portal",
   message: "Read and reply",
   announcement: "Read on the portal",
-  test: "Open the portal",
+  test: "Open the staff dashboard",
   spending: "Open the request",
   exam: "Open the test",
   results: "Open the staff dashboard"
 };
+
+const STAFF_ONLY: EmailCategory[] = ["spending", "exam", "results", "test"];
 
 function esc(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -52,6 +54,9 @@ export function unsubscribeUrl(userId: string, category: EmailCategory, oneClick
 
 export function renderEmail(row: OutboxRow) {
   const link = `${SITE_URL}${row.link && (row.link.startsWith("/portal/") || row.link.startsWith("/admin/")) ? row.link : "/portal"}`;
+  // Staff work on the dashboard, families on the portal: the header and button say where the link goes.
+  const staff = STAFF_ONLY.includes(row.category) || Boolean(row.link?.startsWith("/admin/"));
+  const button = staff && row.category === "notification" ? "Open the staff dashboard" : staff && row.category === "announcement" ? "Read on the staff dashboard" : BUTTON[row.category];
   const stop = row.user_id && row.category !== "test" ? unsubscribeUrl(row.user_id, row.category) : null;
   const greeting = row.to_name ? `Dear ${row.to_name.split(" ")[0]},` : "Hello,";
   const body = (row.body ?? "").trim();
@@ -62,7 +67,7 @@ export function renderEmail(row: OutboxRow) {
     row.heading,
     body ? `\n${body}` : "",
     "",
-    `${BUTTON[row.category]}: ${link}`,
+    `${button}: ${link}`,
     "",
     "—",
     "Greenfield School, Lekki, Lagos",
@@ -83,7 +88,7 @@ export function renderEmail(row: OutboxRow) {
 <td style="padding-right:12px;vertical-align:middle;"><img src="${SITE_URL}/app-icon/192" width="44" height="44" alt="Greenfield crest" style="display:block;border:0;border-radius:10px;"></td>
 <td style="vertical-align:middle;">
 <span style="color:#ffffff;font-size:18px;font-weight:bold;letter-spacing:.2px;">Greenfield School</span>
-<span style="color:#EDC54C;font-size:12px;display:block;margin-top:2px;text-transform:uppercase;letter-spacing:1px;">${row.category === "announcement" ? "School announcement" : row.category === "message" ? "New message" : row.category === "spending" || row.category === "exam" || row.category === "results" ? "Staff dashboard" : "Parent portal"}</span>
+<span style="color:#EDC54C;font-size:12px;display:block;margin-top:2px;text-transform:uppercase;letter-spacing:1px;">${row.category === "announcement" ? "School announcement" : row.category === "message" ? "New message" : staff ? "Staff dashboard" : "Parent portal"}</span>
 </td></tr></table>
 </td></tr>
 <tr><td style="padding:24px;">
@@ -91,7 +96,7 @@ export function renderEmail(row: OutboxRow) {
 <h1 style="margin:0 0 12px;font-size:20px;line-height:1.35;color:#0f172a;">${esc(row.heading)}</h1>
 ${body ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#334155;">${esc(body).replace(/\n/g, "<br>")}</p>` : ""}
 <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:10px;background:#0B3D2E;">
-<a href="${esc(link)}" style="display:inline-block;padding:12px 20px;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;">${BUTTON[row.category]}</a>
+<a href="${esc(link)}" style="display:inline-block;padding:12px 20px;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;">${button}</a>
 </td></tr></table>
 </td></tr>
 <tr><td style="padding:16px 24px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;">

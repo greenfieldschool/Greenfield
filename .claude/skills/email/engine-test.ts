@@ -43,10 +43,17 @@ const e = renderEmail({ id: "1", user_id: u, to_email: "ada@gmail.com", to_name:
 check("html escapes heading", e.html.includes("Sports &lt;script&gt;") && !e.html.includes("<script>"));
 check("body keeps line breaks", e.html.includes("Line 1<br>Line 2 &amp; more"));
 check("greets by first name", e.text.startsWith("Dear Ada,"));
-check("button links to the portal page", e.html.includes("https://greenfieldschool.ng/portal/announcements/9"));
+check("button links to the portal page", e.html.includes("https://www.greenfieldschool.ng/portal/announcements/9"));
 check("has a stop link and a one-click link", Boolean(e.unsubscribe?.includes("/email/unsubscribe?")) && Boolean(e.oneClick?.includes("/api/email/unsubscribe?")));
 const bad = renderEmail({ id: "2", user_id: u, to_email: "a@b.c", to_name: null, category: "notification", subject: "x", heading: "x", body: null, link: "https://evil.example" });
-check("links outside the portal fall back to the portal", bad.html.includes('href="https://greenfieldschool.ng/portal"') && !bad.html.includes("evil.example"));
+check("links outside the portal fall back to the portal", bad.html.includes('href="https://www.greenfieldschool.ng/portal"') && !bad.html.includes("evil.example"));
+
+check("every link uses the www address", [e.html, e.text, e.unsubscribe, e.oneClick].every((x) => x && !x.includes("https://greenfieldschool.ng")));
+const staffMail = (category: any, link: string) => renderEmail({ id: "3", user_id: u, to_email: "a@b.c", to_name: null, category, subject: "x", heading: "x", body: null, link });
+const t = staffMail("test", "/admin/settings");
+check("test email is a staff email", t.html.includes("Open the staff dashboard") && t.html.includes(">Staff dashboard<") && !/portal/i.test(t.html));
+check("notification to staff opens the dashboard", staffMail("notification", "/admin/exams").html.includes("Open the staff dashboard"));
+check("notification to a parent opens the portal", bad.html.includes("Open it on the portal") && bad.html.includes(">Parent portal<"));
 
 // Sending job with a fake database and a fake Google.
 type Row = Record<string, any>;
