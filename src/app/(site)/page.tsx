@@ -93,7 +93,7 @@ const steps = [
 ];
 
 const mission =
-  "Our mission is to develop confident learners with strong values and global readiness — guided by integrity, curiosity, excellence, service and respect.";
+  "Our mission is to build world-class, morally inclined leaders from Nigeria — guided by teamwork, integrity, discipline, excellence and service.";
 
 export default function HomePage() {
   return (

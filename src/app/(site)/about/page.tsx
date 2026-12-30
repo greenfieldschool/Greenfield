@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { ArrowRight, Compass, Gem, School } from "lucide-react";
+import { ArrowRight, Compass, Gem, School, Telescope } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { PublicPageHero, PublicSection, SectionHeading } from "@/components/ui/public-page";
 import { schoolPhotos } from "../_lib/media";
@@ -8,12 +8,17 @@ const pillars = [
   {
     icon: Compass,
     title: "Mission",
-    body: "To develop confident learners with strong values and global readiness from early years to secondary school."
+    body: "To build world-class, morally inclined leaders from Nigeria."
+  },
+  {
+    icon: Telescope,
+    title: "Vision",
+    body: "To be one of Africa's great schools, whose graduates light the way for Nigeria and the world through knowledge, character and service."
   },
   {
     icon: Gem,
     title: "Values",
-    body: "Integrity, curiosity, excellence, service, and respect."
+    body: "Teamwork, integrity, discipline, excellence and service."
   },
   {
     icon: School,
